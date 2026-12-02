@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import CapturePage from './pages/CapturePage';
 import EnrollPage from './pages/EnrollPage';
 import HomePage from './pages/HomePage';
+import KioskPage from './pages/KioskPage';
 import ListsPage from './pages/ListsPage';
 import NursePage from './pages/NursePage';
 import RecordPage from './pages/RecordPage';
@@ -18,10 +19,10 @@ import WardShell from './ward/WardShell';
 // URL 해시로 바로 여는 화면. #capture: 파일럿 촬영, #record: 녹화→분석,
 // #ward: 병실 무음 도우미 환자 화면(#ward?practice=1 연습 모드), #nurse: 간호사실 화면,
 // #enroll: 내 입 모양 등록 화면(#enroll?profile=이름, 병실 화면 설정에서 연다), #lists: 내 명령 목록 만들기·고치기 화면,
-// #upload: 영상 파일 분석, #webcam: 웹캠 실시간(실험). 해시가 없으면 첫 화면이다.
+// #upload: 영상 파일 분석, #webcam: 웹캠 실시간(실험), #kiosk: 키오스크 응용 시연(카페 메뉴를 입 모양으로 주문). 해시가 없으면 첫 화면이다.
 const HASH_VIEWS = {
   '#capture': 'capture', '#record': 'record', '#ward': 'ward', '#nurse': 'nurse', '#enroll': 'enroll', '#lists': 'lists',
-  '#upload': 'upload', '#webcam': 'webcam',
+  '#upload': 'upload', '#webcam': 'webcam', '#kiosk': 'kiosk',
 };
 
 /** 화면별 탭 제목. 간호사 화면은 NursePage가 미확인 카드 수와 함께 직접 정한다. */
@@ -36,6 +37,7 @@ const VIEW_TITLES = Object.freeze({
   result: `분석 결과 — ${APP_NAME}`,
   capture: `파일럿 촬영 — ${APP_NAME}`,
   webcam: `웹캠 실시간 — ${APP_NAME}`,
+  kiosk: `키오스크 시연 — ${APP_NAME}`,
 });
 
 /** 현재 URL 해시에 해당하는 화면 (없으면 첫 화면). 해시 뒤의 '?옵션'은 화면 이름에서 뺀다. */
@@ -131,6 +133,9 @@ export default function App() {
     else ward = <ListsPage />;
     return <WardShell view={view}>{ward}</WardShell>;
   }
+
+  // 키오스크 응용 시연도 병실 화면과 같은 모양(.ward-app)을 스스로 그린다.
+  if (view === 'kiosk') return <KioskPage />;
 
   let screen;
   if (view === 'capture') {

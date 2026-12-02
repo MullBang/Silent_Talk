@@ -1,4 +1,4 @@
-// HomePage.jsx — 첫 화면(주소에 해시가 없을 때). 병실도우미 화면들과 영상 분석 도구로 가는 입구만 둔다.
+// HomePage.jsx — 첫 화면(주소에 해시가 없을 때). 병실도우미 화면들과 응용 시연(키오스크)·영상 분석 도구로 가는 입구만 둔다.
 // 환자·간호사·연습 화면은 새 탭으로 연다: 두 화면을 같은 주소의 두 창으로 띄워야 서로 통하기 때문이다.
 // 인식 서버가 켜져 있는지는 GET /health로 한 번씩 물어 머리띠에 보인다(꺼져 있어도 연습 화면은 된다).
 
@@ -28,6 +28,11 @@ const WARD_LINKS = Object.freeze([
   { href: '#lists', title: '내 목록 만들기', desc: '직접 쓴 문장으로 병실 화면을 씁니다', icon: 'lists' },
 ]);
 
+/** 다른 곳에 응용해 보는 시연 입구. */
+const DEMO_LINKS = Object.freeze([
+  { href: '#kiosk', title: '키오스크 주문', desc: '문장 목록만 카페 메뉴로 바꿔, 입 모양으로 주문하면 메뉴 그림이 나옵니다', icon: 'kiosk' },
+]);
+
 /** 영상 분석 도구 입구. */
 const TOOL_LINKS = Object.freeze([
   { href: '#record', title: '녹화해서 분석', desc: '웹캠으로 짧게 찍어 글로 바꿉니다', icon: 'record' },
@@ -42,6 +47,7 @@ const ICON_PATHS = Object.freeze({
   enroll: <><circle cx="12" cy="12" r="9" /><path d="M8 13.5c1 1.7 2.4 2.5 4 2.5s3-.8 4-2.5" /><path d="M9 9.5h.01M15 9.5h.01" /></>,
   lists: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></>,
   record: <><rect x="3" y="6" width="13" height="12" rx="2.5" /><path d="m16 10.5 5-3v9l-5-3z" /></>,
+  kiosk: <><path d="M6 8h10l-1 11a2 2 0 0 1-2 1.8H9A2 2 0 0 1 7 19z" /><path d="M16 10h2a2 2 0 0 1 0 4h-1.5M9 3.5c-.8 1 .8 1.6 0 2.6M13 3.5c-.8 1 .8 1.6 0 2.6" /></>,
   upload: <><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5" /><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" /></>,
 });
 
@@ -140,6 +146,13 @@ export default function HomePage() {
           </div>
           <div className="home-grid is-three">
             {WARD_LINKS.filter((l) => !l.primary).map((l) => <HomeCard key={l.href} link={l} />)}
+          </div>
+        </section>
+
+        <section aria-labelledby="home-demo">
+          <h2 id="home-demo">다른 곳에 응용해 보기</h2>
+          <div className="home-grid is-two">
+            {DEMO_LINKS.map((l) => <HomeCard key={l.href} link={l} />)}
           </div>
         </section>
 

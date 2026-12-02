@@ -1,0 +1,17 @@
+{
+  "schema": "kiosk-demo-menu-v1",
+  "list_id": "kiosk-demo",
+  "title": "키오스크 시연 메뉴",
+  "entries": [
+    { "key": "iced_americano", "role": "item", "name": "아이스 아메리카노", "text": "아이스 아메리카노 하나요", "price": 3000 },
+    { "key": "cafe_latte", "role": "item", "name": "따뜻한 카페라테", "text": "카페라테 따뜻하게 부탁해요", "price": 3800 },
+    { "key": "strawberry_smoothie", "role": "item", "name": "딸기 스무디", "text": "새콤한 딸기 스무디 먹을래", "price": 4500 },
+    { "key": "lemon_tea", "role": "item", "name": "꿀 레몬차", "text": "레몬차 꿀 넣어서 타 주세요", "price": 4000 },
+    { "key": "orange_juice", "role": "item", "name": "오렌지 주스", "text": "갓 짠 오렌지 주스 마실게요", "price": 4200 },
+    { "key": "cheesecake", "role": "item", "name": "치즈 케이크", "text": "치즈 케이크 접시에 담아 줘", "price": 5500 },
+    { "key": "croissant", "role": "item", "name": "버터 크루아상", "text": "버터 크루아상 하나 넣어 줘", "price": 3200 },
+    { "key": "cookie", "role": "item", "name": "바삭한 쿠키", "text": "바삭한 쿠키 하나 곁들일게", "price": 2500 },
+    { "key": "done", "role": "done", "name": "주문 끝내기", "text": "이제 다 골랐어요 계산할게" },
+    { "key": "cancel", "role": "cancel", "name": "방금 담은 것 빼기", "text": "마지막에 고른 건 취소할래" }
+  ]
+}
