@@ -23,6 +23,7 @@ import check  # noqa: E402
 import git_shim  # noqa: E402
 import install  # noqa: E402
 import launch  # noqa: E402
+import run_filter_server  # noqa: E402
 import serve_frontend  # noqa: E402
 
 SHA = "af2feda3e3ac91ff3fef2454fcee662366ce9f4b"
@@ -750,3 +751,118 @@ def test_freeze_thresholds_reads_committed_freeze(monkeypatch: pytest.MonkeyPatc
         build_bundle.freeze_thresholds(str(untracked), commit)  # 커밋하지 않은 동결 파일
     with pytest.raises(bc.BundleError, match="저장소 밖"):
         build_bundle.freeze_thresholds(str(tmp_path / "outside.json"), commit)
+
+
+# ---------------------------------------------------------------------------
+# 거르기 서버 (server/): 묶음에 넣기, 노트북 실행 방식
+# ---------------------------------------------------------------------------
+
+def test_bundle_includes_filter_server_paths_and_launchers() -> None:
+    assert "server" in build_bundle.ARCHIVE_PATHS, "거르기 서버 폴더를 묶음에 넣는다"
+    assert "server" in build_bundle.CODE_DIRS, "커밋하지 않은 새 서버 파일이 있으면 묶음을 거부한다"
+    assert "run_filter_server.py" in build_bundle.DEPLOY_FILES
+    modes = {"시연_실행_거르기서버.bat": "filter", "시연_실행_터널.bat": "tunnel", "시연_실행_다른기기.bat": "lan"}
+    for name, mode in modes.items():
+        assert name in build_bundle.ROOT_SCRIPTS
+        raw = (DEPLOY / "templates" / name).read_bytes()
+        assert b"\r\n" in raw and b"\n" not in raw.replace(b"\r\n", b""), f"{name}: CRLF 줄바꿈"
+        text = raw.decode("utf-8")
+        assert f'"%~dp0deploy\\launch.py" --mode {mode} %*' in text
+    plain = (DEPLOY / "templates" / "시연_실행.bat").read_text(encoding="utf-8")
+    assert "--mode" not in plain, "시연_실행.bat은 원래 서버를 켠다"
+    assert (bc.ROOT / "server" / "server.py").is_file() and (bc.ROOT / "frontend" / ".env.relay").is_file()
+    package = json.loads((bc.ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
+    assert "dist-relay" in package["scripts"]["build:relay"]
+    assert not (bc.ROOT / "frontend" / ".env.production").exists(), "보통 빌드(dist)는 http://localhost:8000 을 불러야 한다"
+
+
+def test_filter_server_argv_per_mode() -> None:
+    script = str(bc.FILTER_SERVER_SCRIPT)
+    assert run_filter_server.server_argv("filter", 8000) == [script, "--port", "8000"]
+    assert run_filter_server.server_argv("tunnel", 8000) == [script, "--port", "8000", "--tunnel"]
+    assert run_filter_server.server_argv("lan", 8123) == [script, "--port", "8123", "--lan"]
+    with pytest.raises(ValueError):
+        run_filter_server.server_argv("normal", 8000)
+    assert set(run_filter_server.FILTER_MODES) == set(bc.SERVER_MODES) - {"normal"}
+    assert set(bc.SERVER_MODE_KO) == set(bc.SERVER_MODES)
+
+
+def test_launch_window_command_and_filter_script_is_ours() -> None:
+    python, script = Path("C:/SilentTalk/.venv-server/Scripts/python.exe"), bc.DEPLOY / launch.FILTER_SCRIPT
+    plain = launch.window_command("Silent Talk 서버", python, bc.DEPLOY / launch.SERVER_SCRIPT)
+    assert plain == f'cmd.exe /s /k "title Silent Talk 서버 && "{python}" "{bc.DEPLOY / launch.SERVER_SCRIPT}""'
+    command = launch.window_command("Silent Talk 서버", python, script, ("--mode", "tunnel"))
+    assert command.endswith(f'"{script}" --mode tunnel"')
+    assert launch._is_ours(command), "시연_중지.bat이 거르기 서버도 끈다"
+    assert launch.FILTER_SCRIPT in launch.OUR_SCRIPTS and launch.FILTER_SCRIPT in launch.SERVER_SCRIPTS
+    for bad in ('a b', 'x"y', "&calc", ""):
+        with pytest.raises(ValueError):
+            launch.window_command("t", python, script, (bad,))
+
+
+def test_filter_mode_problem_explains_missing_parts(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    assert launch.filter_mode_problem("normal") is None
+    monkeypatch.setattr(bc, "FILTER_SERVER_SCRIPT", tmp_path / "server" / "server.py")
+    monkeypatch.setattr(bc, "FRONTEND_DIST_RELAY", tmp_path / "frontend" / "dist-relay")
+    message, hint = launch.filter_mode_problem("filter")
+    assert "거르기 서버" in message and "시연_실행.bat" in hint
+    bc.FILTER_SERVER_SCRIPT.parent.mkdir(parents=True)
+    bc.FILTER_SERVER_SCRIPT.write_text("", encoding="utf-8")
+    assert launch.filter_mode_problem("filter") is None, "이 PC만 쓰는 방식은 다른 기기용 화면이 없어도 된다"
+    for mode in ("tunnel", "lan"):
+        assert "dist-relay" in launch.filter_mode_problem(mode)[0]
+    bc.FRONTEND_DIST_RELAY.mkdir(parents=True)
+    (bc.FRONTEND_DIST_RELAY / "index.html").write_text("<html></html>", encoding="utf-8")
+    assert launch.filter_mode_problem("tunnel") is None and launch.filter_mode_problem("lan") is None
+
+
+def test_running_server_mode_and_nurse_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    replies: dict[str, tuple] = {}
+    monkeypatch.setattr(bc, "http_json", lambda url, timeout=3.0, headers=None: replies.get(url, (None, None, {})))
+    assert bc.running_server_mode() is None and bc.nurse_urls() == []
+    replies[bc.HEALTH_URL] = (200, {"model_backend": "olkavs"}, {})
+    replies[bc.RELAY_INFO_URL] = (404, {"detail": "Not Found"}, {})
+    assert bc.running_server_mode() == "normal", "원래 서버에는 중계 안내 주소가 없다"
+    relay = {"relay": True, "lan": False, "tunnel": False}
+    replies[bc.RELAY_INFO_URL] = (200, relay, {})
+    assert bc.running_server_mode() == "filter" and bc.nurse_urls() == []
+    relay.update(lan=True, nurse_urls=["http://192.168.0.7:8000/?relay_code=123456#nurse", 5])
+    assert bc.running_server_mode() == "lan"
+    assert bc.nurse_urls() == ["http://192.168.0.7:8000/?relay_code=123456#nurse"]
+    relay.update(tunnel=True)
+    assert bc.running_server_mode() == "tunnel"
+
+
+def test_print_nurse_urls_tells_what_to_do(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                           capsys: pytest.CaptureFixture[str]) -> None:
+    url = "https://demo.trycloudflare.com/?relay_code=abc#nurse"
+    monkeypatch.setattr(bc, "nurse_urls", lambda: [url])
+    launch.print_nurse_urls("tunnel", wait=0)
+    out = capsys.readouterr().out
+    assert url in out and "시연_중지.bat" in out
+    monkeypatch.setattr(bc, "nurse_urls", lambda: [])
+    monkeypatch.setattr(bc, "CLOUDFLARED", tmp_path / "cloudflared.exe")
+    launch.print_nurse_urls("tunnel", wait=0)
+    out = capsys.readouterr().out
+    assert "터널 주소를 아직 받지 못했습니다" in out and "cloudflared.exe" in out
+    launch.print_nurse_urls("lan", wait=0)
+    assert "와이파이" in capsys.readouterr().out
+
+
+def test_copy_cloudflared_records_hash_and_known_version(tmp_path: Path) -> None:
+    bundle = tmp_path / "SilentTalk"
+    assert build_bundle.copy_cloudflared(bundle, tmp_path / "missing.exe") is None, "없으면 넣지 않는다(터널 방식만 불가)"
+    source = tmp_path / "cloudflared.exe"
+    source.write_bytes(b"not the real program")
+    info = build_bundle.copy_cloudflared(bundle, source)
+    assert (bundle / "server" / "cloudflared.exe").read_bytes() == b"not the real program"
+    assert info["version"] is None and info["sha256"] == bc.sha256_file(source), "모르는 파일은 판 이름 없이 기록한다"
+    assert all(len(key) == 64 for key in build_bundle.CLOUDFLARED_KNOWN_SHA256)
+
+
+def test_check_reports_server_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = (DEPLOY / "check.py").read_text(encoding="utf-8")
+    assert "bc.running_server_mode()" in source and 'report.data["server_mode"]' in source
+    install_source = (DEPLOY / "install.py").read_text(encoding="utf-8")
+    assert "bc.FILTER_SERVER_SCRIPT.is_file()" in install_source and "bc.CLOUDFLARED.is_file()" in install_source
+

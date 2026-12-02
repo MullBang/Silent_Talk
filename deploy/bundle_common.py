@@ -63,6 +63,19 @@ APP_ORIGIN: str = f"http://localhost:{FRONTEND_PORT}"
 WARD_URL: str = f"{APP_ORIGIN}/#ward"
 NURSE_URL: str = f"{APP_ORIGIN}/#nurse"
 
+FILTER_SERVER: Path = ROOT / "server"
+"""거르기 서버 폴더 (원래 서버 + 거르기 점수 + 화면 중계). 시연_실행_거르기서버·_터널·_다른기기.bat이 켠다."""
+FILTER_SERVER_SCRIPT: Path = FILTER_SERVER / "server.py"
+FRONTEND_DIST_RELAY: Path = ROOT / "frontend" / "dist-relay"
+"""거르기 서버가 다른 기기(휴대폰 등)에 주는 화면. 화면을 받은 주소 그대로 서버를 부르는 빌드다."""
+CLOUDFLARED: Path = FILTER_SERVER / "cloudflared.exe"
+"""터널 방식에 쓰는 터널 프로그램 (묶음을 만들 때 개발 PC에 있으면 함께 넣는다)."""
+RELAY_INFO_URL: str = f"http://127.0.0.1:{BACKEND_PORT}/api/ward/relay-info"
+SERVER_MODES: tuple[str, ...] = ("normal", "filter", "tunnel", "lan")
+"""서버 방식: normal 원래 서버 / filter 거르기 서버(이 PC만) / tunnel 거르기 서버 + 터널 / lan 거르기 서버 + 같은 와이파이."""
+SERVER_MODE_KO: dict[str, str] = {"normal": "원래 서버", "filter": "거르기 서버", "tunnel": "거르기 서버(터널)",
+                                  "lan": "거르기 서버(같은 와이파이)"}
+
 REQUIRED_PYTHON: tuple[int, int] = (3, 11)
 PYTHON_DOWNLOAD_URL: str = "https://www.python.org/ftp/python/3.11.9/python-3.11.9-amd64.exe"
 VC_REDIST_URL: str = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
@@ -286,6 +299,31 @@ def backend_state() -> tuple[str, Any]:
     if status == 200 and isinstance(data, dict) and "model_backend" in data:
         return "ours", data
     return ("busy", None) if port_open(BACKEND_PORT) else ("free", None)
+
+
+def running_server_mode() -> str | None:
+    """지금 8000번에 켜진 서버의 방식 (SERVER_MODES 가운데 하나). 서버가 없거나 응답을 읽지 못하면 None.
+
+    거르기 서버는 중계 안내(/api/ward/relay-info)에 응답한다. 원래 서버에는 이 주소가 없다(404).
+    """
+    status, data, _ = http_json(RELAY_INFO_URL, timeout=3.0)
+    if status == 200 and isinstance(data, dict) and data.get("relay") is True:
+        if data.get("tunnel") is True:
+            return "tunnel"
+        return "lan" if data.get("lan") is True else "filter"
+    health_status, health, _ = http_json(HEALTH_URL, timeout=3.0)
+    if health_status == 200 and isinstance(health, dict) and "model_backend" in health:
+        return "normal"
+    return None
+
+
+def nurse_urls() -> list[str]:
+    """거르기 서버가 알려 주는 '다른 기기에서 간호사 화면을 여는 주소' 목록 (이 PC에만 알려 준다). 없으면 빈 목록."""
+    status, data, _ = http_json(RELAY_INFO_URL, timeout=3.0)
+    if status != 200 or not isinstance(data, dict):
+        return []
+    urls = data.get("nurse_urls")
+    return [u for u in urls if isinstance(u, str)] if isinstance(urls, list) else []
 
 
 def frontend_state() -> str:

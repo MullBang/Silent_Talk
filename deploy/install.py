@@ -487,6 +487,12 @@ def check_bundle(log: Log, allow_non_ascii: bool) -> dict[str, Any]:
     if count != bc.EXPECTED_WARD_PHRASES:
         raise bc.BundleError(f"병실 명령이 {count}개입니다({bc.EXPECTED_WARD_PHRASES}개여야 합니다).")
     log.ok(f"병실 명령 {count}개, 빌드한 화면(frontend/dist) 있음")
+    if bc.FILTER_SERVER_SCRIPT.is_file():
+        relay = "있음" if (bc.FRONTEND_DIST_RELAY / "index.html").is_file() else "없음(터널·같은 와이파이 방식 불가)"
+        tunnel = "있음" if bc.CLOUDFLARED.is_file() else "없음(터널 방식은 설치 안내를 보고 따로 넣어야 함)"
+        log.ok(f"거르기 서버 있음 — 다른 기기용 화면 {relay}, 터널 프로그램 {tunnel}")
+    else:
+        log.info("이 묶음에는 거르기 서버가 없습니다(시연_실행.bat의 원래 서버만 쓸 수 있습니다).")
     manifest = bc.load_json(bc.DEPLOY / bc.MANIFEST_NAME, {}) or {}
     if manifest:
         log.info(f"묶음 정보: {manifest.get('built_at')} 빌드, 코드 commit {str(manifest.get('source_commit'))[:12]}")

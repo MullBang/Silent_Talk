@@ -10,6 +10,11 @@
   5. Chrome(없으면 Edge)으로 환자 창 http://localhost:5173/#ward 와 간호사 창 http://localhost:5173/#nurse 를
      따로 연다. 두 창은 같은 주소·같은 브라우저 프로필이어야 BroadcastChannel로 통한다.
 중지(--stop): 이 묶음이 켠 서버·화면 프로세스만 끈다(다른 프로그램은 건드리지 않는다).
+
+서버 방식(--mode):
+  normal(기본) 원래 서버 / filter 거르기 서버(거르기 점수 + 화면 중계, 이 PC만) /
+  tunnel 거르기 서버 + 터널(다른 네트워크의 휴대폰에서 간호사 화면) / lan 거르기 서버 + 같은 와이파이.
+  이미 다른 방식의 서버가 켜져 있으면 그대로 두고 알린다(바꾸려면 시연_중지.bat 후 다시 실행).
 """
 from __future__ import annotations
 
@@ -30,8 +35,12 @@ NEW_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
 SERVER_TITLE = "Silent Talk 서버"
 FRONT_TITLE = "Silent Talk 화면"
 SERVER_SCRIPT = "run_server.py"
+FILTER_SCRIPT = "run_filter_server.py"
 FRONT_SCRIPT = "serve_frontend.py"
-OUR_SCRIPTS = (SERVER_SCRIPT, FRONT_SCRIPT)
+OUR_SCRIPTS = (SERVER_SCRIPT, FILTER_SCRIPT, FRONT_SCRIPT)
+SERVER_SCRIPTS = (SERVER_SCRIPT, FILTER_SCRIPT)
+NURSE_URL_WAIT_SEC = 45.0
+"""터널 주소가 나올 때까지 기다리는 상한(초). 넘으면 서버 창과 간호사 화면에서 보라고 안내한다."""
 APP_PATHS = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths"
 LOCK_FILE = bc.RUNTIME / "launch.lock"
 LOCK_STALE_SEC = 900.0
@@ -59,7 +68,22 @@ def _record_pid(kind: str, pid: int) -> None:
         print(f"  [주의] 프로세스 기록 실패: {exc.message}")
 
 
-def start_window(kind: str, title: str, script: Path, env: dict[str, str], background: bool) -> int:
+def window_command(title: str, python: Path, script: Path, script_args: tuple[str, ...] = ()) -> str:
+    """새 콘솔 창에서 스크립트를 켜는 명령줄. script_args는 영문·숫자·-_만 받는다(따옴표 없이 붙인다).
+
+    Raises:
+        ValueError: 인자에 다른 글자가 있을 때
+    """
+    for arg in script_args:
+        if not arg or not all(ch.isascii() and (ch.isalnum() or ch in "-_") for ch in arg):
+            raise ValueError(f"실행 인자에 쓸 수 없는 글자가 있습니다: {arg!r}")
+    tail = "".join(f" {arg}" for arg in script_args)
+    # cmd /s /k "..." : 바깥 따옴표를 벗긴 나머지를 실행하고 창을 남긴다(오류가 나도 창에서 읽을 수 있다).
+    return f'cmd.exe /s /k "title {title} && "{python}" "{script}"{tail}"'
+
+
+def start_window(kind: str, title: str, script: Path, env: dict[str, str], background: bool,
+                 script_args: tuple[str, ...] = ()) -> int:
     """서버 또는 화면 서버를 새 콘솔 창(또는 창 없이)으로 켠다.
 
     Returns:
@@ -69,11 +93,11 @@ def start_window(kind: str, title: str, script: Path, env: dict[str, str], backg
     if background:
         bc.LOG_DIR.mkdir(parents=True, exist_ok=True)
         log = open(bc.LOG_DIR / f"{kind}.log", "ab")  # noqa: SIM115 - 자식 프로세스가 계속 쓴다
-        proc = subprocess.Popen([str(python), str(script)], cwd=str(bc.ROOT), env=env, stdin=subprocess.DEVNULL,
-                                stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW | NEW_GROUP)
+        proc = subprocess.Popen([str(python), str(script), *script_args], cwd=str(bc.ROOT), env=env,
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                creationflags=NO_WINDOW | NEW_GROUP)
     else:
-        # cmd /s /k "..." : 바깥 따옴표를 벗긴 나머지를 실행하고 창을 남긴다(오류가 나도 창에서 읽을 수 있다).
-        command = f'cmd.exe /s /k "title {title} && "{python}" "{script}""'
+        command = window_command(title, python, script, script_args)
         proc = subprocess.Popen(command, cwd=str(bc.ROOT), env=env, creationflags=NEW_CONSOLE)
     _record_pid(kind, proc.pid)
     return proc.pid
@@ -251,14 +275,58 @@ def _running(processes: dict[int, str], script: str) -> bool:
     return any(script in cmd.lower() for cmd in processes.values())
 
 
+def filter_mode_problem(mode: str) -> tuple[str, str] | None:
+    """거르기 서버 방식으로 켤 수 없는 이유 (문구, 해결 방법). 켤 수 있으면 None."""
+    if mode == "normal":
+        return None
+    if not bc.FILTER_SERVER_SCRIPT.is_file():
+        return ("이 묶음에는 거르기 서버(server 폴더)가 없습니다.",
+                "개발 PC에서 묶음을 새로 만들어 주세요. 지금은 시연_실행.bat(원래 서버)으로 켤 수 있습니다.")
+    if mode in ("tunnel", "lan") and not (bc.FRONTEND_DIST_RELAY / "index.html").is_file():
+        return ("다른 기기에 줄 화면(frontend/dist-relay)이 없습니다.", "zip을 처음부터 다시 풀어 주세요.")
+    return None
+
+
+def print_nurse_urls(mode: str, wait: float = NURSE_URL_WAIT_SEC) -> None:
+    """다른 기기에서 간호사 화면을 여는 주소를 보인다 (터널은 주소가 나올 때까지 잠깐 기다린다)."""
+    started = time.monotonic()
+    urls = bc.nurse_urls()
+    if mode == "tunnel" and not urls:
+        print("  터널 주소를 기다리는 중입니다 (보통 5~20초)...", flush=True)
+    while not urls and mode == "tunnel" and time.monotonic() - started < wait:
+        time.sleep(2.0)
+        urls = bc.nurse_urls()
+    if urls:
+        print("\n  간호사 역 휴대폰에서 열 주소 (서버를 켤 때마다 바뀝니다):")
+        for url in urls:
+            print(f"    {url}")
+        if mode == "tunnel":
+            print("   - 이 주소를 아는 사람은 누구나 간호사 화면을 열 수 있습니다. 시연이 끝나면 시연_중지.bat을 실행하세요.")
+        else:
+            print("   - 휴대폰이 이 노트북과 같은 와이파이여야 합니다. Windows 방화벽이 물으면 '개인 네트워크'만 허용하세요.")
+        return
+    if mode == "tunnel":
+        print(f"  [주의] 터널 주소를 아직 받지 못했습니다. '{SERVER_TITLE}' 창에 주소 또는 오류가 찍힙니다. "
+              "간호사 화면의 '시연 도구'에서도 볼 수 있습니다.")
+        if not bc.CLOUDFLARED.is_file():
+            print("         이 묶음에는 터널 프로그램(server 폴더의 cloudflared.exe)이 없습니다. 설치 안내의 '터널 프로그램'을 보고 "
+                  "넣은 뒤 시연_중지.bat, 시연_실행_터널.bat 순서로 다시 실행하세요.")
+    else:
+        print("  [주의] 이 노트북의 와이파이 주소를 찾지 못했습니다. 와이파이 연결을 확인하고 간호사 화면의 '시연 도구'를 보세요.")
+
+
 def run_start(args: argparse.Namespace) -> int:
     """시연 실행."""
-    print("Silent Talk 병실 무음 도우미 — 시연 실행\n")
+    mode = getattr(args, "mode", "normal")
+    print(f"Silent Talk 병실 무음 도우미 — 시연 실행 ({bc.SERVER_MODE_KO[mode]})\n")
     for name in (bc.VENV_SERVER, bc.VENV_ROI, bc.VENV_INFER):
         if not bc.venv_python(name).is_file():
             return fail(f"{name} 가상환경이 없습니다(설치가 끝나지 않았습니다).", "설치.bat을 먼저 실행하세요.")
     if not (bc.FRONTEND_DIST / "index.html").is_file():
         return fail("빌드한 화면(frontend/dist)이 없습니다.", "zip을 처음부터 다시 풀어 주세요.")
+    problem = filter_mode_problem(mode)
+    if problem:
+        return fail(*problem)
     state = bc.load_json(bc.INSTALL_STATE, {}) or {}
     if not state.get("ok"):
         print("  [주의] 설치 완료 기록이 없습니다. 실패하면 설치.bat을 다시 실행하세요.")
@@ -283,6 +351,7 @@ def run_start(args: argparse.Namespace) -> int:
 
 def _start_locked(args: argparse.Namespace, device: str | None, env: dict[str, str]) -> int:
     """실행기 잠금을 잡은 상태에서 서버·화면을 켜고 준비를 기다린 뒤 브라우저를 연다."""
+    mode = getattr(args, "mode", "normal")
     back, health = bc.backend_state()
     if back == "busy":
         return fail(f"{bc.BACKEND_PORT}번 포트를 다른 프로그램이 쓰고 있습니다.",
@@ -297,11 +366,17 @@ def _start_locked(args: argparse.Namespace, device: str | None, env: dict[str, s
         running_device = ((health or {}).get("model") or {}).get("device")
         if device and running_device and not str(running_device).startswith(device.split(":")[0]):
             print(f"  [주의] 켜져 있는 서버의 인식 장치는 {running_device}입니다. 바꾸려면 시연_중지.bat 후 다시 실행하세요.")
-    elif _running(processes, SERVER_SCRIPT):
+    elif any(_running(processes, script) for script in SERVER_SCRIPTS):
         print("  [통과] 서버가 이미 켜지는 중입니다(다시 켜지 않습니다).")
-    else:
+    elif mode == "normal":
         pid = start_window("server", SERVER_TITLE, bc.DEPLOY / SERVER_SCRIPT, env, args.background)
         print(f"  서버와 모델을 켭니다... ({'창 없이' if args.background else SERVER_TITLE + ' 창'}, PID {pid})")
+    else:
+        pid = start_window("server", SERVER_TITLE, bc.DEPLOY / FILTER_SCRIPT, env, args.background, ("--mode", mode))
+        print(f"  {bc.SERVER_MODE_KO[mode]}와 모델을 켭니다... "
+              f"({'창 없이' if args.background else SERVER_TITLE + ' 창'}, PID {pid})")
+        if mode == "lan":
+            print("   - Windows 방화벽 창이 뜨면 '개인 네트워크'만 체크하고 허용하세요.")
     if front == "ours":
         print("  [통과] 화면 서버가 이미 켜져 있습니다(다시 켜지 않습니다).")
     elif _running(processes, FRONT_SCRIPT):
@@ -313,8 +388,9 @@ def _start_locked(args: argparse.Namespace, device: str | None, env: dict[str, s
     print("\n모델을 불러오는 중입니다. 잠시 기다려 주세요 (GPU 약 30초, CPU는 1~3분)...")
     health = wait_ready(args.timeout)
     if health is None:
+        log_dir = "backend" if mode == "normal" else "server"
         return fail(f"{args.timeout:.0f}초 안에 모델이 준비되지 않았습니다.",
-                    f"'{SERVER_TITLE}' 창의 오류와 backend\\logs\\olkavs\\roi_worker.log, infer_worker.log를 확인하세요. "
+                    f"'{SERVER_TITLE}' 창의 오류와 {log_dir}\\logs\\olkavs\\roi_worker.log, infer_worker.log를 확인하세요. "
                     "설치.bat을 다시 실행하면 원인을 다시 확인합니다.")
     for _ in range(10):
         if bc.frontend_state() == "ours":
@@ -341,6 +417,14 @@ def _start_locked(args: argparse.Namespace, device: str | None, env: dict[str, s
                   "시연_중지.bat 후 시연_실행.bat으로 다시 켜세요.")
         else:
             print(f"  [통과] 병실 기준값: 동결 값 ({bc.describe_thresholds(thresholds['values'])})")
+    running = bc.running_server_mode()
+    if running is not None and running != mode:
+        print(f"  [주의] 지금 켜져 있는 서버는 '{bc.SERVER_MODE_KO[running]}'입니다(요청한 방식: {bc.SERVER_MODE_KO[mode]}). "
+              "바꾸려면 시연_중지.bat을 실행한 뒤 다시 켜세요.")
+    elif running in ("filter", "tunnel", "lan"):
+        print(f"  [통과] {bc.SERVER_MODE_KO[running]}: 거르기 점수와 화면 중계 사용")
+    if running in ("tunnel", "lan"):
+        print_nurse_urls(running)
 
     if not args.no_browser:
         open_windows(args.browser)
@@ -396,7 +480,7 @@ def _listening_pids(ports: tuple[int, ...]) -> dict[int, int]:
 
 
 def _is_ours(command_line: str) -> bool:
-    """이 묶음의 run_server.py / serve_frontend.py를 실행하는 명령줄인지."""
+    """이 묶음의 run_server.py / run_filter_server.py / serve_frontend.py를 실행하는 명령줄인지."""
     text = command_line.lower()
     return str(bc.DEPLOY).lower() in text and any(name in text for name in OUR_SCRIPTS)
 
@@ -452,6 +536,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-browser", action="store_true", help="브라우저 창을 열지 않는다")
     parser.add_argument("--browser", choices=("auto", "chrome", "edge"), default="auto")
     parser.add_argument("--timeout", type=float, default=360.0, help="모델 준비 대기 상한(초)")
+    parser.add_argument("--mode", choices=bc.SERVER_MODES, default="normal",
+                        help="서버 방식: normal(기본, 원래 서버) | filter(거르기 서버) | tunnel(거르기 서버 + 터널) | "
+                             "lan(거르기 서버 + 같은 와이파이)")
     args = parser.parse_args(argv)
     try:
         return run_stop() if args.stop else run_start(args)

@@ -9,12 +9,15 @@
   <out>.zip                    ← 위 폴더를 담은 zip (안에 SilentTalk/ 하나)
 
 묶음 내용:
-  - 저장소 코드: git archive <ref>의 backend/ frontend/ scripts/ experiments/olkavs_official/(추적 파일),
+  - 저장소 코드: git archive <ref>의 backend/ frontend/ scripts/ server/ experiments/olkavs_official/(추적 파일),
     README.md, requirements.txt. 커밋하지 않은 변경은 들어가지 않는다(경고로 알린다). 다른 실험 폴더·docs는 뺀다.
+  - 거르기 서버(server/): 원래 서버에 거르기 점수와 화면 중계를 덧붙인 서버. 노트북에서는 시연_실행_거르기서버.bat·
+    시연_실행_터널.bat·시연_실행_다른기기.bat으로 켠다. 다른 기기에 주는 화면 frontend/dist-relay도 함께 빌드한다.
+    터널 프로그램 server/cloudflared.exe는 저장소에 없는 파일이라 작업 폴더에 있으면 복사한다(--no-cloudflared로 뺀다).
   - 공식 모델 코드 experiments/olkavs_official/upstream/(.git 포함, commit 확인용)과 가중치 weights/multiview_lip.pt
     (저장소에 없는 파일, 작업 폴더에서 복사, SHA-256 확인)
-  - frontend/dist: 위 <ref> 코드로 새로 빌드한다(npm.cmd run build, node_modules는 작업 폴더 것을 연결해 쓴다).
-    작업 폴더의 frontend/dist는 건드리지 않는다.
+  - frontend/dist, frontend/dist-relay: 위 <ref> 코드로 새로 빌드한다(npm.cmd run build, build:relay. node_modules는
+    작업 폴더 것을 연결해 쓴다). 작업 폴더의 frontend/dist는 건드리지 않는다.
   - deploy/의 설치·실행·점검 스크립트와 고정 패키지 목록(작업 폴더에서 복사), 최상위 .bat 4개, 설치 안내 문서
   - --sample-clips: 점검용 예시 영상 3개(조정 참가자 P01의 무음 문장 녹화). P02(최종 평가 대상) 영상은 절대 넣지 않는다.
   - --freeze: 커밋한 병실 동결 파일의 기준값 4개(1·2등 차이·1등 점수·긴급 가능성 하한·등록 거리)를 deploy/ward_thresholds.json에
@@ -43,14 +46,21 @@ import bundle_common as bc  # noqa: E402
 
 REPO = bc.ROOT
 BUNDLE_NAME = "SilentTalk"
-ARCHIVE_PATHS = ("backend", "frontend", "scripts", "experiments/olkavs_official", "README.md", "requirements.txt")
+ARCHIVE_PATHS = ("backend", "frontend", "scripts", "server", "experiments/olkavs_official", "README.md", "requirements.txt")
 SCRIPTS_DIR = REPO / "scripts"
 """동결 파일 검사(ward_tools)를 가져오는 곳 (개발 PC 저장소)."""
-CODE_DIRS = ("backend", "frontend/src", "frontend/public", "scripts")
+CODE_DIRS = ("backend", "frontend/src", "frontend/public", "scripts", "server")
 """커밋하지 않은 새 파일이 있으면 묶음을 거부하는 코드 폴더(--allow-dirty로 무시). frontend/public은 얼굴 위치 안내 모델처럼 화면이 그대로 쓰는 파일이다."""
 DEPLOY_FILES = ("bundle_common.py", "git_shim.py", "install.py", "launch.py", "check.py", "serve_frontend.py",
-                "run_server.py", "requirements-server.in", "requirements-server-lock.txt")
-ROOT_SCRIPTS = ("설치.bat", "시연_실행.bat", "시연_점검.bat", "시연_중지.bat")
+                "run_server.py", "run_filter_server.py", "requirements-server.in", "requirements-server-lock.txt")
+ROOT_SCRIPTS = ("설치.bat", "시연_실행.bat", "시연_실행_거르기서버.bat", "시연_실행_터널.bat", "시연_실행_다른기기.bat",
+                "시연_점검.bat", "시연_중지.bat")
+CLOUDFLARED_SOURCE = REPO / "server" / "cloudflared.exe"
+"""터널 프로그램 (저장소에 없는 파일, 개발 PC의 server/ 폴더에 둔다)."""
+CLOUDFLARED_KNOWN_SHA256 = {
+    "555b46c85582461d189cac30d14ad05480d612613801be9f110b8ce08c5b2113": "2026.11.2",
+}
+"""확인해 둔 cloudflared 공식 배포판의 SHA-256 → 판. 다른 값이면 복사는 하되 경고로 알린다."""
 GUIDE_SOURCE = REPO / "docs" / "시연노트북_설치안내_2026-11-10.md"
 GUIDE_NAME = "시연노트북_설치안내.md"
 DEFAULT_SAMPLES = Path.home() / "Desktop" / "웹캠 영상 모음" / "웹캠 영상 P01"
@@ -279,6 +289,64 @@ def build_frontend(bundle: Path) -> dict[str, Any]:
             "bytes": sum(p.stat().st_size for p in files)}
 
 
+def build_relay_frontend(bundle: Path) -> dict[str, Any]:
+    """거르기 서버가 다른 기기에 주는 화면(frontend/dist-relay)을 빌드한다 (npm run build:relay).
+
+    보통 화면(dist)은 http://localhost:8000 을 부르지만, 이 화면은 받은 주소 그대로 서버를 부른다(frontend/.env.relay).
+    """
+    front = bundle / "frontend"
+    link = front / "node_modules"
+    target = REPO / "frontend" / "node_modules"
+    started = time.perf_counter()
+    try:
+        package = json.loads((front / "package.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise bc.BundleError(f"frontend/package.json을 읽지 못했습니다: {exc}") from exc
+    if "build:relay" not in (package.get("scripts") or {}):
+        raise bc.BundleError("이 커밋에는 다른 기기용 화면 빌드(build:relay)가 없습니다.",
+                             "거르기 서버가 들어간 커밋으로 묶음을 만드세요.")
+    try:
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], capture_output=True, text=True,
+                              errors="replace")
+        if made.returncode != 0:
+            raise bc.BundleError(f"node_modules 연결 실패: {made.stderr or made.stdout}")
+        npm = shutil.which("npm.cmd") or shutil.which("npm")
+        if not npm:
+            raise bc.BundleError("npm을 찾지 못했습니다(이 PC에 Node가 필요합니다).")
+        result = subprocess.run([npm, "run", "build:relay"], cwd=str(front), capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        if result.returncode != 0:
+            raise bc.BundleError("다른 기기용 화면 빌드(npm run build:relay)에 실패했습니다.",
+                                 (result.stdout + result.stderr)[-1500:])
+    finally:
+        _unlink_junction(link)
+    if link.exists():
+        raise bc.BundleError(f"node_modules 연결을 지우지 못했습니다: {link}")
+    dist = front / "dist-relay"
+    if not (dist / "index.html").is_file():
+        raise bc.BundleError("빌드 결과(dist-relay/index.html)가 없습니다.")
+    files = [p for p in dist.rglob("*") if p.is_file()]
+    return {"seconds": round(time.perf_counter() - started, 1), "files": len(files),
+            "bytes": sum(p.stat().st_size for p in files)}
+
+
+def copy_cloudflared(bundle: Path, source: Path = CLOUDFLARED_SOURCE) -> dict[str, Any] | None:
+    """터널 프로그램을 묶음의 server/에 복사한다. 작업 폴더에 없으면 None(터널 방식만 못 쓴다).
+
+    SHA-256이 확인해 둔 공식 배포판과 같으면 판 이름을 함께 돌려준다. 다르면 version은 None이다.
+    """
+    if not source.is_file():
+        return None
+    target = bundle / "server" / "cloudflared.exe"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        digest = bc.sha256_file(target)
+    except OSError as exc:
+        raise bc.BundleError(f"터널 프로그램을 복사하지 못했습니다: {exc}") from exc
+    return {"bytes": target.stat().st_size, "sha256": digest, "version": CLOUDFLARED_KNOWN_SHA256.get(digest)}
+
+
 def _write_crlf(src: Path, dst: Path) -> None:
     """.bat은 CRLF 줄바꿈이어야 cmd가 이름표(goto)를 확실히 찾는다."""
     text = src.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
@@ -405,9 +473,23 @@ def run(args: argparse.Namespace) -> int:
     log("[2/6] 공식 모델 코드·가중치 복사와 SHA-256 확인")
     model = copy_model_files(bundle)
     log(f"  가중치 {model['weights_bytes'] / 1e6:.0f}MB SHA-256 일치, upstream {model['upstream_commit'][:12]}")
-    log("[3/6] 화면 빌드 (npm.cmd run build)")
+    log("[3/6] 화면 빌드 (npm.cmd run build, build:relay)")
     front = build_frontend(bundle)
     log(f"  dist 파일 {front['files']}개, {front['bytes'] / 1e6:.1f}MB, {front['seconds']}초")
+    if not (bundle / "server" / "server.py").is_file():
+        raise bc.BundleError("이 커밋에는 거르기 서버(server/server.py)가 없습니다.",
+                             "거르기 서버가 들어간 커밋으로 묶음을 만드세요.")
+    relay = build_relay_frontend(bundle)
+    log(f"  dist-relay(다른 기기용) 파일 {relay['files']}개, {relay['bytes'] / 1e6:.1f}MB, {relay['seconds']}초")
+    cloudflared = None if args.no_cloudflared else copy_cloudflared(bundle)
+    if cloudflared is None:
+        log("  [주의] 터널 프로그램(server/cloudflared.exe)을 넣지 않았습니다. 노트북에서 터널 방식을 쓰려면 "
+            "설치 안내를 보고 그 파일을 server 폴더에 넣어야 합니다.")
+    elif cloudflared["version"]:
+        log(f"  터널 프로그램 cloudflared {cloudflared['version']} ({cloudflared['bytes'] / 1e6:.0f}MB, SHA-256 확인)")
+    else:
+        log(f"  [주의] 터널 프로그램의 SHA-256이 확인해 둔 판과 다릅니다({cloudflared['sha256'][:16]}...). "
+            "공식 배포판인지 확인한 뒤 쓰세요.")
     log("[4/6] 설치·실행·점검 스크립트")
     copy_deploy(bundle)
     if thresholds is not None:
@@ -425,7 +507,9 @@ def run(args: argparse.Namespace) -> int:
         "source_ref": args.ref, "source_commit": commit, "uncommitted_changes_not_included": dirty,
         "deploy_scripts_from": "working tree", "python_required": "3.11 (64-bit)",
         "weights_sha256": model["weights_sha256"], "upstream_commit": model["upstream_commit"],
-        "frontend_build": front, "samples": samples, "files": count + 1, "bytes": size,
+        "frontend_build": front, "relay_frontend_build": relay,
+        "filter_server": {"included": True, "cloudflared": cloudflared},
+        "samples": samples, "files": count + 1, "bytes": size,
         "builder_python": sys.version.split()[0],
         "ward_thresholds": ({"values": thresholds["values"], **thresholds["source"]} if thresholds is not None
                             else {"kind": "code_defaults"}),
@@ -460,6 +544,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--force", action="store_true", help="이전에 만든 묶음 폴더를 지우고 다시 만든다")
     parser.add_argument("--no-zip", action="store_true", help="zip을 만들지 않는다")
     parser.add_argument("--freeze", help="커밋한 병실 동결 파일: 그 기준값 4개(M·S·긴급 가능성 하한·등록 거리)로 노트북 서버를 켠다")
+    parser.add_argument("--no-cloudflared", action="store_true",
+                        help="터널 프로그램(server/cloudflared.exe)을 묶음에 넣지 않는다")
     parser.add_argument("--allow-dirty", action="store_true",
                         help="코드 폴더에 커밋하지 않은 새 파일이 있어도 만든다(그 파일은 묶음에 들어가지 않는다)")
     args = parser.parse_args(argv)

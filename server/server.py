@@ -293,7 +293,7 @@ def start_cloudflared(exe: str, port: int, on_url: Any, log_path: Path, sleep: A
             return
         print(f"[주의] 터널을 켜지 못했습니다. 기록: {log_path}", flush=True)
         print("    이 PC의 화면끼리는 그대로 됩니다. 한참 뒤(30분 이상) 서버를 다시 켜거나, 같은 와이파이·핫스팟 방식"
-              "(실행_거르기서버_다른기기.cmd)을 써 주세요.", flush=True)
+              "(이름에 '다른기기'가 붙은 실행 파일)을 써 주세요.", flush=True)
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -361,7 +361,7 @@ def main() -> int:
         print("[실패]", exc)
         return 1
     print(f"서버 주소 {url} · 인식 모델을 불러오는 동안(10~60초) 첫 인식이 느릴 수 있습니다. 이 창을 닫으면 꺼집니다.")
-    print("이 PC에서 화면 열기: 병실도우미_실행.bat (http://localhost:5173 — 이 서버가 켜져 있으면 그대로 씁니다)")
+    print("이 PC의 화면 주소: http://localhost:5173 (개발 PC는 병실도우미_실행.bat, 시연 노트북은 실행 파일이 함께 엽니다)")
     relay = app.state.ward_relay
     if args.lan:
         urls = [u for u in relay["nurse_urls"]() if u.startswith("http://")]

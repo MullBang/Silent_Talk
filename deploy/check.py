@@ -207,6 +207,16 @@ def server_status(report: Report) -> dict[str, Any] | None:
         report.add("실패", f"병실 명령 목록 이상: {ward}")
     ward_thresholds_status(report, ward)
     custom_lists_status(report, ward)
+    mode = bc.running_server_mode()
+    report.data["server_mode"] = mode
+    if mode in ("filter", "tunnel", "lan"):
+        report.add("정보", f"서버 방식: {bc.SERVER_MODE_KO[mode]} — 긴급 가능성 강·약 구분과 화면 중계를 씁니다")
+        if mode in ("tunnel", "lan"):
+            urls = bc.nurse_urls()
+            report.add("정보" if urls else "주의",
+                       "다른 기기에서 간호사 화면을 여는 주소: " + (", ".join(urls) if urls else "아직 없음(서버 창을 확인하세요)"))
+    elif mode == "normal":
+        report.add("정보", "서버 방식: 원래 서버 — 긴급 가능성은 모두 강이고 화면 중계는 없습니다")
     try:
         expected = bc.core_constants()
         if model.get("checkpoint_sha256") == expected["checkpoint_sha256"]:
