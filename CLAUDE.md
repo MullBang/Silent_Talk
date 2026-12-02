@@ -19,7 +19,8 @@
 >   - 받아서 만든 화면은 개발 PC 빌드와 같다(`models/NOTICE.txt` 줄바꿈만 다름). 공식 코드 59개는 40개가 같고 19개는 줄바꿈만 다르다. 진짜 git이 그 폴더에서 고정 commit을 낸다.
 >   - 그 폴더에서 `launch.py`(원래 서버): 준비 완료, 기준값 동결 값. `check.py`: 실패 0개, P01 예시 영상(임시 폴더에 둠) 문장 3/3 정답, 병실 처리 시간 중앙값 1.61초(CPU). `--mode filter`: 거르기 서버 표시와 중계 안내 확인. 중지 스크립트가 모두 껐다.
 >   - 파이썬이 없는 상황을 흉내 내(PATH를 줄임) `설치.bat`의 묻기·손으로 설치 안내 갈래와 설치 파일 지문 확인 줄을 확인했다.
-> - **확인하지 못한 것:** 깃허브 웹의 Download ZIP으로 받은 파일 그대로 설치하는 것(같은 내용의 `git archive`로 확인), 파이썬 설치 파일과 Visual C++ 설치 프로그램을 실제로 실행하는 것(이 PC에는 이미 있음), GPU판 설치, `.bat`을 직접 두 번 눌러 실행하는 것, Google Drive가 한도 초과 화면을 보낼 때의 실제 응답(가짜 응답으로 시험).
+>   - 푸시한 뒤(`000b604`) 깃허브의 `main.zip`을 실제로 받아 풀었다. 파일 938개가 같고, 실행 파일 19개는 CRLF, 나머지 896개는 줄바꿈만 LF로 다르다. 그 폴더에서 `설치.bat --device cpu`(4.8분) → `launch.py` → `check.py`(실패 0개, 문장 3/3 정답, 병실 중앙값 1.63초) → 중지까지 통과했고, 배포 시험 97개도 그 폴더에서 통과했다.
+> - **확인하지 못한 것:** 파이썬 설치 파일과 Visual C++ 설치 프로그램을 실제로 실행하는 것(이 PC에는 이미 있음), GPU판 설치(기존 코드 그대로), `.bat`을 직접 두 번 눌러 실행하는 것(명령으로 실행), 다른 PC·다른 통신망, Google Drive가 한도 초과 화면을 보낼 때의 실제 응답(가짜 응답으로 시험).
 
 > **2026-12-02 시연 노트북 묶음에 거르기 서버를 넣었다. `backend/`·기준값·`commands.json`은 그대로다.**
 > - **묶음 만들기** (`deploy/build_bundle.py`): `server/`를 함께 꺼내고(`ARCHIVE_PATHS`·`CODE_DIRS`), 다른 기기용 화면 `frontend/dist-relay`를 빌드한다(`build_relay_frontend`). 개발 PC의 `server/cloudflared.exe`가 있으면 복사하고 SHA-256을 `bundle_manifest.json`에 남긴다(`copy_cloudflared`, 빼려면 `--no-cloudflared`). 묶음은 약 370MB → 480MB.
