@@ -15,6 +15,36 @@
         { "text": "잠깐만 생각해 보고 말할게요", "display": "잠깐 생각해 보고 말할게요", "category": "answer", "emergency": false, "cancel": false },
         { "text": "아까 고른 건 없던 일로 할래", "display": "아까 고른 요청은 취소할게요", "category": "call", "emergency": false, "cancel": true }
       ]
+    },
+    {
+      "title": "중환자실",
+      "commands": [
+        { "text": "붕대 밑으로 피가 배어 나와", "display": "붕대 밑으로 피가 배어 나와요", "category": "emergency", "emergency": true, "cancel": false },
+        { "text": "목에 뭐가 걸려서 답답해", "display": "목에 뭐가 걸린 듯 답답해요", "category": "emergency", "emergency": true, "cancel": false },
+        { "text": "배가 뒤틀리듯이 아파요", "display": "배가 뒤틀리듯이 아파요", "category": "emergency", "emergency": true, "cancel": false },
+        { "text": "얼마나 더 있어야 나가나요", "display": "언제쯤 나갈 수 있나요", "category": "call", "emergency": false, "cancel": false },
+        { "text": "손목 묶은 끈이 너무 조여요", "display": "손목 끈이 너무 조여요", "category": "care", "emergency": false, "cancel": false },
+        { "text": "손을 잠깐만 잡아 줄래요", "display": "손을 잠깐 잡아 주세요", "category": "care", "emergency": false, "cancel": false },
+        { "text": "안경을 좀 씌워 주시겠어요", "display": "안경을 씌워 주세요", "category": "room", "emergency": false, "cancel": false },
+        { "text": "불빛이 얼굴에 안 오게 해 줘", "display": "불빛이 얼굴에 안 오게 해 주세요", "category": "room", "emergency": false, "cancel": false },
+        { "text": "아니야 나는 이대로가 더 나아요", "display": "아니요 지금 이대로가 좋아요", "category": "answer", "emergency": false, "cancel": false },
+        { "text": "아까 한 말은 없던 걸로 해요", "display": "아까 한 요청은 취소할게요", "category": "call", "emergency": false, "cancel": true }
+      ]
+    },
+    {
+      "title": "요양 병동",
+      "commands": [
+        { "text": "코피가 터져서 멈추질 않아", "display": "코피가 멈추지 않아요", "category": "emergency", "emergency": true, "cancel": false },
+        { "text": "다리가 퉁퉁 붓고 쑤셔요", "display": "다리가 붓고 쑤셔요", "category": "emergency", "emergency": true, "cancel": false },
+        { "text": "떡이 목에 걸려 캑캑거려", "display": "음식이 목에 걸렸어요", "category": "emergency", "emergency": true, "cancel": false },
+        { "text": "오늘은 누가 면회 오나요", "display": "오늘 누가 면회 오나요", "category": "call", "emergency": false, "cancel": false },
+        { "text": "휠체어로 산책 나가고 싶어", "display": "휠체어로 산책하고 싶어요", "category": "care", "emergency": false, "cancel": false },
+        { "text": "안약을 한 방울 넣어 줄래", "display": "안약을 넣어 주세요", "category": "care", "emergency": false, "cancel": false },
+        { "text": "난방이 세서 조금 낮춰 줘요", "display": "난방을 조금 낮춰 주세요", "category": "room", "emergency": false, "cancel": false },
+        { "text": "침대 난간을 내려 주시겠어요", "display": "침대 난간을 내려 주세요", "category": "room", "emergency": false, "cancel": false },
+        { "text": "그래 알았어 이따가 하기로 할게", "display": "네 이따가 할게요", "category": "answer", "emergency": false, "cancel": false },
+        { "text": "마음이 바뀌었어 그건 그만", "display": "방금 요청은 취소할게요", "category": "call", "emergency": false, "cancel": true }
+      ]
     }
   ]
 }
