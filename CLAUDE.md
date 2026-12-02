@@ -8,7 +8,7 @@
 >   - 화면: `deploy/prebuilt/screen`·`screen-relay`(빌드 결과의 `index.html`·`assets`만 커밋) + `frontend/public` + npm 등록소의 MediaPipe wasm(sha512 확인)으로 `frontend/dist`·`dist-relay`를 만든다. 직접 빌드한 화면은 건드리지 않는다.
 >   - 병실 기준값: `deploy/prebuilt/ward_thresholds.json`(동결 파일에서 만든 값)을 `deploy/ward_thresholds.json`으로 복사한다.
 >   - 터널 프로그램: cloudflared 2026.11.2(SHA-256 확인). 못 받아도 설치는 계속한다(`--no-tunnel-program`으로 건너뜀).
-> - **받기가 막힐 때** (2026-12-02 추가, 다른 노트북에서 "공식 모델 코드: 받다가 끊겼습니다"가 반복됐다. 까닭 글자는 받지 못했다): 파이썬으로 받지 못하면 Windows에 들어 있는 `curl.exe`로 한 번 더 받는다(`fetch_parts.download` → `curl_download`, Windows 인증서 저장소·프록시 설정 사용). 인증서 확인 오류는 다시 시도하지 않고 바로 넘어간다. 5단계 인터넷 확인도 같은 방식이다(`reachable`). 파이썬 연결을 인증서 오류로 막아 놓고 실제 깃허브·npm·구글 드라이브에서 curl로 받아지는 것을 확인했다. 그 노트북에서 다시 해 본 결과는 아직 없다.
+> - **받기가 막힐 때** (2026-12-02 추가, 다른 노트북에서 "공식 모델 코드: 받다가 끊겼습니다"가 반복됐다. 까닭 글자는 받지 못했다): 파이썬으로 받지 못하면 Windows에 들어 있는 `curl.exe`로 한 번 더 받는다(`fetch_parts.download` → `curl_download`, Windows 인증서 저장소·프록시 설정 사용). 인증서 확인 오류는 다시 시도하지 않고 바로 넘어간다. 5단계 인터넷 확인도 같은 방식이다(`reachable`). 파이썬 연결을 인증서 오류로 막아 놓고 실제 깃허브·npm·구글 드라이브에서 curl로 받아지는 것을 확인했다. 그 노트북에서는 사용자가 다시 실행하자 받아졌다(고친 판으로 받았는지와 처음에 끊긴 까닭은 확인하지 못했다. 잠깐의 통신 문제였을 수 있다).
 > - **파이썬·Visual C++:** `설치.bat`은 파이썬 3.11이 없으면 물어본 뒤 python.org 설치 파일을 받아(SHA-256 확인) 이 사용자 계정에 설치한다. `install.py` 1단계는 Visual C++ 재배포 패키지가 없으면 물어본 뒤 받아(Microsoft 서명 확인) 설치한다(`--yes`는 묻지 않음).
 > - **화면을 고친 뒤 할 일:** 커밋 → `py -3.11 deploy/build_prebuilt.py` → `deploy/prebuilt`도 커밋. 잊으면 `test_prebuilt_screens_match_frontend_source`가 실패한다(화면 원본 지문 비교, 줄바꿈 차이는 무시).
 > - **줄바꿈:** `.gitattributes`로 `.bat`·`.cmd`·`deploy/prebuilt`는 바꾸지 않고 저장한다(실행 파일은 CRLF 그대로). 전에는 저장소에 LF로 들어가 있어 Download ZIP으로 받으면 LF였다.
