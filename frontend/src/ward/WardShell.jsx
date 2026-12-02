@@ -29,6 +29,26 @@ function openInNewTab(hash) {
 }
 
 /**
+ * '처음 화면'으로 떠나기 직전에 알리는 이벤트 이름 (취소할 수 있다).
+ * 내 목록 화면처럼 저장하지 않은 내용이 있는 화면이 듣고, 사용자가 버리지 않겠다고 하면 preventDefault로 막는다.
+ */
+export const BEFORE_LEAVE_EVENT = 'ward-ui-before-leave';
+
+/**
+ * 같은 탭에서 첫 화면으로 간다 (해시를 지우면 App이 hashchange로 화면을 바꾼다).
+ * 떠나기 전에 BEFORE_LEAVE_EVENT를 보내고, 듣는 화면이 막으면 그대로 머문다.
+ */
+function goHome() {
+  try {
+    const leave = new CustomEvent(BEFORE_LEAVE_EVENT, { cancelable: true });
+    if (!globalThis.dispatchEvent(leave)) return;
+    globalThis.location.hash = '';
+  } catch {
+    /* 주소를 바꾸지 못하면 그대로 둔다 */
+  }
+}
+
+/**
  * 병실 화면 공통 틀.
  * @param {{view: 'ward'|'nurse'|'enroll'|'lists', children: React.ReactNode}} props
  * @returns {JSX.Element}
@@ -75,6 +95,10 @@ export default function WardShell({ view, children }) {
         {/* 마우스로 누른 버튼의 포커스를 풀어 준다: 남아 있으면 뒤이은 스위치(키) 누름이 그 버튼으로 가서 긴급 호출 3번 누르기도 막힌다. */}
         <nav aria-label="다른 시연 화면 열기" title={lock.locked ? lock.reason : undefined} data-no-switch onClick={blurAfterPointerClick}>
           <span className="app-current">{VIEW_LABELS[view] || ''}</span>
+          {/* 환자·간호사 화면에는 두지 않는다: 잘못 눌러 요청을 보내거나 받는 화면을 벗어나지 않게. */}
+          {(view === 'enroll' || view === 'lists') && (
+            <button type="button" disabled={lock.locked} onClick={goHome}>처음 화면</button>
+          )}
           <button type="button" disabled={lock.locked} onClick={() => openInNewTab(otherHash)}>
             {view === 'nurse' ? '환자 화면 열기' : '간호사 화면 열기'} <span aria-hidden="true">↗</span>
           </button>

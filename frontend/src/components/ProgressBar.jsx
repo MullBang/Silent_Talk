@@ -17,13 +17,13 @@ export default function ProgressBar({ status, progress = 0 }) {
   if (status === 'UPLOADING') {
     return (
       <div className="w-full" aria-live="polite">
-        <div className="mb-1 flex justify-between text-sm text-gray-600">
+        <div className="mb-1.5 flex justify-between text-[15px] font-bold text-ward-ink">
           <span>업로드 중...</span>
-          <span>{pct}%</span>
+          <span className="font-normal text-ward-muted">{pct}%</span>
         </div>
-        <div className="h-3 w-full overflow-hidden rounded-full bg-gray-200">
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#e2e8f0]">
           <div
-            className="h-full rounded-full bg-blue-500 transition-all"
+            className="h-full rounded-full bg-ward-blue transition-all"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -34,17 +34,17 @@ export default function ProgressBar({ status, progress = 0 }) {
   if (status === 'INFERRING') {
     return (
       <div className="w-full" aria-live="polite">
-        <div className="mb-1 flex items-center gap-2 text-sm text-gray-700">
+        <div className="mb-1.5 flex items-center gap-2 text-[15px] font-bold text-ward-ink">
           <span
-            className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-blue-500 border-t-transparent"
+            className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-ward-blue border-t-transparent"
             aria-hidden="true"
           />
           <span>분석 중...</span>
-          <span className="ml-auto text-gray-500">{pct}%</span>
+          <span className="ml-auto font-normal text-ward-muted">{pct}%</span>
         </div>
-        <div className="h-3 w-full overflow-hidden rounded-full bg-gray-200">
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#e2e8f0]">
           <div
-            className="h-full rounded-full bg-blue-500 transition-all"
+            className="h-full rounded-full bg-ward-blue transition-all"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -54,7 +54,7 @@ export default function ProgressBar({ status, progress = 0 }) {
 
   if (status === 'DONE') {
     return (
-      <div className="flex items-center gap-2 text-sm font-medium text-green-600">
+      <div className="flex items-center gap-2 text-[15px] font-bold text-[#14532d]">
         <span aria-hidden="true">✓</span>
         <span>완료</span>
       </div>
@@ -63,7 +63,7 @@ export default function ProgressBar({ status, progress = 0 }) {
 
   if (status === 'TIMEOUT') {
     return (
-      <div className="flex items-center gap-2 text-sm font-medium text-amber-600">
+      <div className="flex items-center gap-2 text-[15px] font-bold text-[#70410a]">
         <span aria-hidden="true">⏱</span>
         <span>시간 초과</span>
       </div>
@@ -72,7 +72,7 @@ export default function ProgressBar({ status, progress = 0 }) {
 
   if (status === 'ERROR') {
     return (
-      <div className="flex items-center gap-2 text-sm font-medium text-red-600">
+      <div className="flex items-center gap-2 text-[15px] font-bold text-[#991b1b]">
         <span aria-hidden="true">⚠</span>
         <span>오류 발생</span>
       </div>

@@ -13,6 +13,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { checkWardList, deleteWardList, getWardList, getWardLists, saveWardList, wardProfileApi } from '../api/client';
 import COMMANDS from '../ward/commands.json';
 import { AlertIcon, CheckIcon } from '../ward/WardIcons';
+import { BEFORE_LEAVE_EVENT } from '../ward/WardShell';
 import { buildCustomCommandIndex } from '../ward/wardCommands';
 import { parseProfileInfo, wardReturnHash } from '../ward/wardEnroll';
 import {
@@ -493,6 +494,15 @@ export default function ListsPage() {
   const leaveTo = useCallback((hash) => {
     if (!confirmDiscard()) return;
     goHash(hash);
+  }, [confirmDiscard]);
+
+  // 머리띠의 '처음 화면'으로 떠날 때도 저장하지 않은 내용이 있으면 버릴지 묻는다.
+  useEffect(() => {
+    const onBeforeLeave = (e) => {
+      if (!confirmDiscard()) e.preventDefault();
+    };
+    window.addEventListener(BEFORE_LEAVE_EVENT, onBeforeLeave);
+    return () => window.removeEventListener(BEFORE_LEAVE_EVENT, onBeforeLeave);
   }, [confirmDiscard]);
 
   const usedList = lists.items.find((l) => l.id === settings.commandList) || null;

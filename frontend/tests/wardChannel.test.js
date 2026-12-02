@@ -28,7 +28,7 @@ function nextMessage(received, ms = 500) {
 test('메시지 형식: 앱 ID·판 번호·종류·보낸 쪽·시각', () => {
   assert.equal(WARD_CHANNEL_NAME, 'silent-talk-ward');
   assert.equal(WARD_PROTOCOL_VERSION, 1);
-  assert.deepEqual(MESSAGE_TYPES, ['CARD_UPSERT', 'CARD_ACK', 'SWITCH_PRESS', 'ROOM_STATE', 'ROOM_CLOSED', 'HELLO']);
+  assert.deepEqual(MESSAGE_TYPES, ['CARD_UPSERT', 'CARD_ACK', 'SWITCH_PRESS', 'ROOM_STATE', 'ROOM_CLOSED', 'HELLO', 'CARD_REPLY']);
   assert.equal(ROOM_HEARTBEAT_MS, 10000);
   assert.ok(ROOM_STALE_MS >= 60000 + ROOM_HEARTBEAT_MS, '가려진 창의 1분 타이머 지연에도 줄이 지워지지 않게');
   const m = makeMessage('CARD_UPSERT', { card: card() }, { from: 'ward', at: 42 });
@@ -138,6 +138,9 @@ test('받는 쪽 처리 오류가 채널을 멈추지 않는다', () => {
   const ch = openWardChannel(() => { calls += 1; throw new Error('화면 오류'); }, { from: 'ward', factory: () => fake });
   const msg = makeMessage('HELLO', {}, { from: 'nurse', at: 1 });
   assert.doesNotThrow(() => listener({ data: msg }));
+  assert.doesNotThrow(() => listener({ data: makeMessage('HELLO', {}, { from: 'nurse', at: 2 }) }));
+  assert.equal(calls, 2);
+  // 같은 메시지(같은 번호)가 다시 오면 한 번만 처리한다 (두 통로로 온 같은 메시지).
   assert.doesNotThrow(() => listener({ data: msg }));
   assert.equal(calls, 2);
   ch.close();

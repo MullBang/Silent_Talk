@@ -1,10 +1,11 @@
 // App.jsx — 루트 컴포넌트.
-// SCR-01(UploadPage) ↔ SCR-02(ResultPage) 상태 기반 라우팅 + 녹화→분석(RecordPage, 6단계).
+// 첫 화면(HomePage)에서 병실도우미·영상 분석 화면으로 간다. SCR-01(UploadPage) ↔ SCR-02(ResultPage) 상태 기반 라우팅 + 녹화→분석(RecordPage, 6단계).
 
 import React, { useEffect, useState } from 'react';
 
 import CapturePage from './pages/CapturePage';
 import EnrollPage from './pages/EnrollPage';
+import HomePage from './pages/HomePage';
 import ListsPage from './pages/ListsPage';
 import NursePage from './pages/NursePage';
 import RecordPage from './pages/RecordPage';
@@ -16,15 +17,31 @@ import WardShell from './ward/WardShell';
 
 // URL 해시로 바로 여는 화면. #capture: 파일럿 촬영, #record: 녹화→분석,
 // #ward: 병실 무음 도우미 환자 화면(#ward?practice=1 연습 모드), #nurse: 간호사실 화면,
-// #enroll: 내 입 모양 등록 화면(#enroll?profile=이름, 병실 화면 설정에서 연다), #lists: 내 명령 목록 만들기·고치기 화면.
+// #enroll: 내 입 모양 등록 화면(#enroll?profile=이름, 병실 화면 설정에서 연다), #lists: 내 명령 목록 만들기·고치기 화면,
+// #upload: 영상 파일 분석, #webcam: 웹캠 실시간(실험). 해시가 없으면 첫 화면이다.
 const HASH_VIEWS = {
   '#capture': 'capture', '#record': 'record', '#ward': 'ward', '#nurse': 'nurse', '#enroll': 'enroll', '#lists': 'lists',
+  '#upload': 'upload', '#webcam': 'webcam',
 };
 
-/** 현재 URL 해시에 해당하는 화면 (없으면 업로드). 해시 뒤의 '?옵션'은 화면 이름에서 뺀다. */
+/** 화면별 탭 제목. 간호사 화면은 NursePage가 미확인 카드 수와 함께 직접 정한다. */
+const APP_NAME = 'Silent Talk';
+const VIEW_TITLES = Object.freeze({
+  home: APP_NAME,
+  ward: '환자 화면 — 병실도우미',
+  enroll: '내 입 모양 등록 — 병실도우미',
+  lists: '내 목록 — 병실도우미',
+  record: `녹화해서 분석 — ${APP_NAME}`,
+  upload: `영상 파일 분석 — ${APP_NAME}`,
+  result: `분석 결과 — ${APP_NAME}`,
+  capture: `파일럿 촬영 — ${APP_NAME}`,
+  webcam: `웹캠 실시간 — ${APP_NAME}`,
+});
+
+/** 현재 URL 해시에 해당하는 화면 (없으면 첫 화면). 해시 뒤의 '?옵션'은 화면 이름에서 뺀다. */
 function viewFromHash() {
   const hash = String(globalThis.location?.hash || '').split('?')[0];
-  return HASH_VIEWS[hash] || 'upload';
+  return HASH_VIEWS[hash] || 'home';
 }
 
 /**
@@ -43,11 +60,11 @@ function syncHash(hash) {
 
 /**
  * 애플리케이션 루트.
- * 업로드 ↔ 결과 ↔ 웹캠 ↔ 촬영 ↔ 녹화 화면을 상태 기반으로 전환한다.
+ * 첫 화면 ↔ 업로드 ↔ 결과 ↔ 웹캠 ↔ 촬영 ↔ 녹화 화면을 상태 기반으로 전환한다.
  * @returns {JSX.Element}
  */
 export default function App() {
-  // 'upload' | 'result' | 'webcam' | 'capture' | 'record' | 'ward' | 'nurse' | 'enroll' | 'lists'
+  // 'home' | 'upload' | 'result' | 'webcam' | 'capture' | 'record' | 'ward' | 'nurse' | 'enroll' | 'lists'
   const [view, setView] = useState(viewFromHash);
   const [payload, setPayload] = useState(null); // { sessionId, fileName, results, warnings, model, origin }
 
@@ -58,9 +75,34 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const goUpload = () => {
+  // 화면이 바뀌면 탭 제목을 맞추고 맨 위에서 시작한다 (이전 화면의 스크롤 위치가 남지 않게).
+  useEffect(() => {
+    try {
+      if (view !== 'nurse' && VIEW_TITLES[view]) document.title = VIEW_TITLES[view];
+      window.scrollTo(0, 0);
+    } catch {
+      // 제목·스크롤 맞추기 실패는 화면 전환에 영향 없음
+    }
+  }, [view]);
+
+  const goHome = () => {
     syncHash('');
+    setView('home');
+  };
+
+  const goUpload = () => {
+    syncHash('#upload');
     setView('upload');
+  };
+
+  const goWebcam = () => {
+    syncHash('#webcam');
+    setView('webcam');
+  };
+
+  const goCapture = () => {
+    syncHash('#capture');
+    setView('capture');
   };
 
   const goRecord = () => {
@@ -92,11 +134,11 @@ export default function App() {
 
   let screen;
   if (view === 'capture') {
-    screen = <CapturePage onBack={goUpload} />;
+    screen = <CapturePage onBack={goUpload} onHome={goHome} />;
   } else if (view === 'record') {
-    screen = <RecordPage onComplete={handleComplete} onBack={goUpload} />;
+    screen = <RecordPage onComplete={handleComplete} onBack={goUpload} onHome={goHome} />;
   } else if (view === 'webcam') {
-    screen = <WebcamPage onBack={goUpload} />;
+    screen = <WebcamPage onBack={goUpload} onHome={goHome} />;
   } else if (view === 'result' && payload) {
     screen = (
       <ResultPage
@@ -106,17 +148,22 @@ export default function App() {
         model={payload.model}
         origin={payload.origin}
         onNewFile={handleNewFile}
+        onHome={goHome}
       />
     );
-  } else {
+  } else if (view === 'upload') {
     screen = (
       <UploadPage
         onComplete={handleComplete}
-        onWebcam={() => setView('webcam')}
-        onCapture={() => setView('capture')}
+        onWebcam={goWebcam}
+        onCapture={goCapture}
         onRecord={goRecord}
+        onHome={goHome}
       />
     );
+  } else {
+    // 첫 화면은 병실 화면과 같은 모양(.ward-app)을 쓰므로 아래 Tailwind 바탕으로 싸지 않는다.
+    return <HomePage />;
   }
 
   return <div className="min-h-screen bg-white text-gray-900">{screen}</div>;

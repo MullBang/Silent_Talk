@@ -210,3 +210,11 @@ backend/data/ward_profiles/
 
 # 병실 "내 목록" (사용자가 직접 만든 명령 목록, 서버 기본 저장 폴더)
 backend/data/ward_lists/
+
+# 병실도우미 거르기 서버(server/): 작업 파일·기록과 터널 프로그램(55MB, 받는 곳은 docs의 사용법에 있음)
+server/tmp/
+server/logs/
+server/data/
+server/cloudflared.exe
+# 거르기 서버가 다른 기기에 주는 화면 (npm run build:relay)
+dist-relay/

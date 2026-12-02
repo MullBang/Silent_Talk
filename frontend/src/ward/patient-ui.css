@@ -6,6 +6,8 @@
 .patient-small-button {padding:6px 12px;border:1px solid #d7dfeb;background:#fff;border-radius:8px;font-size:14px;font-weight:700;color:#172b45;min-height:36px;}
 .patient-alert {display:flex;align-items:center;gap:10px;padding:12px 24px;font-weight:750;font-size:18px;}
 .patient-alert svg {width:24px;height:24px;flex-shrink:0;}
+.patient-reply {font-size:24px;padding:16px 24px;}
+@media(max-width:600px){.patient-reply{font-size:19px;padding:12px 16px;}}
 .patient-main {max-width:1440px;margin:auto;display:grid;grid-template-columns:300px minmax(0,1fr);gap:22px;padding:24px;align-items:start;}
 .patient-camera-panel {display:flex;flex-direction:column;gap:13px;padding:18px;background:white;border:1px solid #d7dfeb;border-radius:18px;box-shadow:0 5px 18px #16345105;}
 .patient-section-title {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:750;}
@@ -22,6 +24,9 @@
 .patient-headline {font-size:clamp(32px,4vw,56px);font-weight:850;line-height:1.3;letter-spacing:-.04em;word-break:keep-all;overflow-wrap:anywhere;margin-top:2px;}
 .patient-result.is-scanning .patient-headline{font-size:clamp(28px,3vw,40px);}
 .patient-result-label {display:flex;align-items:center;gap:8px;font-weight:800;font-size:22px;}
+/* 다시 시도 안내: 흰 카드에 파란 꼬리표(노랑은 간호사실에 알림이 나간 경우에만 쓴다). */
+.patient-result-label.is-retry{color:#1e3a8a;font-size:18px;}
+.patient-page.is-dark .patient-result-label.is-retry{color:#bfdbfe;}
 .patient-subline {font-size:clamp(17px,1.7vw,22px);line-height:1.55;word-break:keep-all;opacity:.9;}
 .patient-reason {font-size:14px;line-height:1.6;opacity:.9;}
 .patient-actions {display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin-top:auto;padding-top:9px;}
@@ -204,3 +209,18 @@
 .patient-page.is-dark .patient-result:is(.tone-warning,.tone-possible) .patient-phrases.is-inline{border-top-color:rgba(0,0,0,.15);}
 .patient-page.is-dark .patient-result:is(.tone-warning,.tone-possible) .patient-small-button,.patient-page.is-dark .patient-result:is(.tone-warning,.tone-possible) .patient-secondary{background:#fff;border-color:#bac8dc;color:#243b60;}
 .patient-page.is-dark .patient-enroll-line.is-warn{color:#78350f;}
+
+/* 연습 도구를 화면 아래에 붙여 둔다(넓은 화면만): 시연 버튼을 누른 결과가 위쪽 결과 칸에 바로 보이게. 좁은 화면에서는 제자리에 둔다. */
+.patient-practice-dock{max-width:1440px;margin:18px auto 0;padding:0 24px 16px;}
+@media(min-width:768px) and (min-height:640px){
+.patient-practice-dock{position:sticky;bottom:0;z-index:20;}
+.patient-practice-dock .patient-practice{box-shadow:0 -8px 28px rgba(20,45,78,.16);}
+.patient-page.is-dark .patient-practice-dock .patient-practice{box-shadow:0 -8px 28px rgba(0,0,0,.5);}
+/* 붙어 있는 동안은 낮게: 명령 고르기와 시연 버튼을 한 줄에 두고 여백을 줄인다(결과 칸을 덜 가리게). */
+.patient-practice-dock .patient-practice summary{padding:9px 18px;}
+.patient-practice-dock .patient-practice-body{padding:9px 18px 11px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;}
+.patient-practice-dock .patient-practice-controls{margin-bottom:0;gap:8px;}
+.patient-practice-dock .patient-scenarios{flex:1 1 560px;gap:6px;}
+.patient-practice-dock .patient-scenarios button{padding:6px 10px;}
+}
+@media(max-width:600px){.patient-practice-dock{padding:0 12px 12px;}}

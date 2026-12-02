@@ -5,6 +5,7 @@
 
 import { ROOM_STALE_MS, isValidCard } from './wardChannel.js';
 import { ALARM_KINDS } from './wardMachine.js';
+import { replyById } from './wardReply.js';
 
 export const NURSE_STORAGE_KEY = 'silent-talk-ward-nurse-cards-v1';
 export const NURSE_PREFS_KEY = 'silent-talk-ward-nurse-prefs-v1';
@@ -23,6 +24,24 @@ const CONTENT_FIELDS = ['text', 'commandId', 'candidates', 'reason', 'hint', 'no
  */
 export function isAlarmKind(kind) {
   return ALARM_KINDS.includes(kind);
+}
+
+/**
+ * 약한 긴급 가능성 카드인지 (환자 창이 strength:'weak'를 붙인 긴급 가능성). 간호사 화면에 조용한 카드로 남긴다.
+ * @param {object} card
+ * @returns {boolean}
+ */
+export function isWeakPossible(card) {
+  return !!card && card.kind === 'emergency_possible' && card.strength === 'weak';
+}
+
+/**
+ * 경보로 다룰 카드인지 (반복음·탭 깜빡임·맨 위). 경보 종류이면서 약한 긴급 가능성이 아닌 카드.
+ * @param {object} card
+ * @returns {boolean}
+ */
+export function isAlarmCard(card) {
+  return !!card && isAlarmKind(card.kind) && !isWeakPossible(card);
 }
 
 /** 목록 판(sha256) 형식. */
@@ -113,13 +132,14 @@ export function upsertNurseCard(cards, incoming, now) {
       const content = {};
       for (const f of CONTENT_FIELDS) if (incoming[f] !== undefined) content[f] = incoming[f];
       // 확인한 카드가 다시 바뀌면 지금부터 확인 대기, 확인 전 카드면 처음 기다리기 시작한 시각을 그대로 둔다.
+      // 내용이 바뀐 카드는 다시 봐야 하므로 앞서 보낸 답장 표시도 지운다(다시 답장할 수 있다).
       const next = {
-        ...cur, ...content, revs: { ...cur.revs, [incoming.id]: incoming.rev }, lastAt: at, acked: false, ackedAt: null,
+        ...cur, ...content, reply: null, revs: { ...cur.revs, [incoming.id]: incoming.rev }, lastAt: at, acked: false, ackedAt: null,
         unackedSince: cur.acked ? at : unackedSince(cur),
       };
       const out = [...list];
       out[idx] = next;
-      return { cards: out, alert: 'updated', alarm: isAlarmKind(next.kind), cardId: next.id };
+      return { cards: out, alert: 'updated', alarm: isAlarmCard(next), cardId: next.id };
     }
     const key = mergeKey(incoming);
     const mIdx = key ? list.findIndex((c) => !c.acked && !c.cancelRequested && mergeKey(c) === key) : -1;
@@ -130,7 +150,7 @@ export function upsertNurseCard(cards, incoming, now) {
       };
       const out = [...list];
       out[mIdx] = next;
-      return { cards: out, alert: 'merged', alarm: isAlarmKind(next.kind), cardId: next.id };
+      return { cards: out, alert: 'merged', alarm: isAlarmCard(next), cardId: next.id };
     }
     const card = {
       ...incoming,
@@ -144,7 +164,7 @@ export function upsertNurseCard(cards, incoming, now) {
       acked: false,
       ackedAt: null,
     };
-    return { cards: trim([card, ...list]), alert: 'new', alarm: isAlarmKind(card.kind), cardId: card.id };
+    return { cards: trim([card, ...list]), alert: 'new', alarm: isAlarmCard(card), cardId: card.id };
   } catch {
     return { cards: list, alert: null, alarm: false, cardId: null };
   }
@@ -168,6 +188,73 @@ export function ackNurseCard(cards, cardId, now) {
     return { cards: out, ackedIds: [...cur.ids], room: cur.room };
   } catch {
     return { cards: list, ackedIds: [], room: null };
+  }
+}
+
+/**
+ * 간호사 답장. 카드에 답장을 적고, 아직 확인 전이면 확인으로도 처리한다(답장했다면 본 것이다).
+ * 이미 답장한 카드·모르는 답장 ID·없는 카드는 그대로 둔다. 합친 카드면 원래 ID들을 모두 돌려준다(환자 창에 보낼 cardIds).
+ * @param {Array<object>} cards
+ * @param {string} cardId 목록 카드의 id.
+ * @param {string} replyId wardReply.js NURSE_REPLIES의 id.
+ * @param {number} now
+ * @returns {{cards: Array<object>, cardIds: string[], room: string|null, replyId: string|null}}
+ */
+export function replyNurseCard(cards, cardId, replyId, now) {
+  const list = Array.isArray(cards) ? cards : [];
+  const none = { cards: list, cardIds: [], room: null, replyId: null };
+  try {
+    const idx = list.findIndex((c) => c.id === cardId);
+    if (idx < 0 || list[idx].reply || !replyById(replyId)) return none;
+    const cur = list[idx];
+    const at = Number.isFinite(now) ? now : Date.now();
+    const out = [...list];
+    out[idx] = { ...cur, reply: { id: replyId, at }, acked: true, ackedAt: cur.acked ? cur.ackedAt : at };
+    return { cards: out, cardIds: [...cur.ids], room: cur.room, replyId };
+  } catch {
+    return none;
+  }
+}
+
+/**
+ * 다른 간호사 기기가 보낸 확인·답장(중계로 온 CARD_ACK·CARD_REPLY)을 이 화면의 카드에 반영한다.
+ * 그 카드 ID를 가진 카드를 찾아 확인(또는 답장)으로 처리한다. 이미 처리된 카드·모르는 카드는 그대로 둔다.
+ * @param {Array<object>} cards
+ * @param {{type: string, cardIds: string[], replyId?: string}} message
+ * @param {number} now
+ * @returns {{cards: Array<object>, changed: boolean}}
+ */
+export function applyPeerMessage(cards, message, now) {
+  const list = Array.isArray(cards) ? cards : [];
+  try {
+    const ids = Array.isArray(message?.cardIds) ? message.cardIds : [];
+    const target = list.find((c) => Array.isArray(c.ids) && c.ids.some((id) => ids.includes(id)));
+    if (!target) return { cards: list, changed: false };
+    if (message.type === 'CARD_REPLY') {
+      const r = replyNurseCard(list, target.id, message.replyId, now);
+      return { cards: r.cards, changed: r.cardIds.length > 0 };
+    }
+    if (message.type === 'CARD_ACK') {
+      const r = ackNurseCard(list, target.id, now);
+      return { cards: r.cards, changed: r.ackedIds.length > 0 };
+    }
+    return { cards: list, changed: false };
+  } catch {
+    return { cards: list, changed: false };
+  }
+}
+
+/**
+ * 카드에 보낸 답장 표시 문구 ("답장: 곧 갈게요 · 16:31"). 답장이 없으면 null.
+ * @param {object} card
+ * @returns {string|null}
+ */
+export function cardReplyNote(card) {
+  try {
+    const reply = replyById(card?.reply?.id);
+    return reply ? `답장: ${reply.label} · ${hhmm(card.reply.at)}` : null;
+  } catch {
+    return null;
   }
 }
 
@@ -220,7 +307,7 @@ export function isOverdue(card, now) {
  * @returns {boolean}
  */
 export function hasOpenAlarm(cards) {
-  return (Array.isArray(cards) ? cards : []).some((c) => !c.acked && isAlarmKind(c.kind));
+  return (Array.isArray(cards) ? cards : []).some((c) => !c.acked && isAlarmCard(c));
 }
 
 /**
@@ -232,7 +319,7 @@ export function cardLabel(card) {
   switch (card?.kind) {
     case 'emergency': return '[긴급]';
     case 'emergency_call': return '[긴급 호출]';
-    case 'emergency_possible': return '[긴급 가능성]';
+    case 'emergency_possible': return isWeakPossible(card) ? '[긴급 가능성 · 약함]' : '[긴급 가능성]';
     case 'check': return card.selectedId ? '[환자 선택]' : '[확인 필요]';
     default: return '';
   }
@@ -252,6 +339,22 @@ export function cardHeadline(card) {
       return '확인 필요';
     default:
       return card?.text || '';
+  }
+}
+
+/** 약한 긴급 가능성 카드에 붙이는 설명. */
+export const WEAK_POSSIBLE_NOTE = '입 모양이 긴급 명령과 뚜렷이 맞지는 않았어요 · 반복음 없이 표시해요';
+
+/**
+ * 약한 긴급 가능성 카드의 설명 문구, 아니면 null. 환자가 스캐닝으로 직접 고른 카드에는 붙이지 않는다.
+ * @param {object} card
+ * @returns {string|null}
+ */
+export function cardStrengthNote(card) {
+  try {
+    return isWeakPossible(card) && !card.selectedId ? WEAK_POSSIBLE_NOTE : null;
+  } catch {
+    return null;
   }
 }
 

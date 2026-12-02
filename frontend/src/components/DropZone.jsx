@@ -91,12 +91,12 @@ export default function DropZone({ file, onFileSelect, disabled = false }) {
   };
 
   const base =
-    'flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-12 text-center transition';
+    'flex min-h-[190px] flex-col items-center justify-center rounded-[16px] border-2 border-dashed px-6 py-9 text-center transition focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-4 focus-visible:outline-[#2563eb]';
   const stateCls = disabled
-    ? 'cursor-not-allowed border-gray-200 bg-gray-50 opacity-60'
+    ? 'cursor-not-allowed border-ward-line bg-ward-bg opacity-60'
     : dragOver
-      ? 'cursor-pointer border-blue-500 bg-blue-50'
-      : 'cursor-pointer border-gray-300 hover:border-blue-400';
+      ? 'cursor-pointer border-ward-blue bg-[#edf3ff]'
+      : 'cursor-pointer border-[#b9c6d8] bg-[#f8fafd] hover:border-ward-blue hover:bg-[#edf3ff]';
 
   return (
     <div>
@@ -115,18 +115,25 @@ export default function DropZone({ file, onFileSelect, disabled = false }) {
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
       >
+        <svg className="mb-3 text-ward-blue" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {file ? (
+            <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="m10 12 5 3-5 3z" /></>
+          ) : (
+            <><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5" /><path d="M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" /></>
+          )}
+        </svg>
         {file ? (
-          <div className="text-sm text-gray-700">
-            <p className="mb-1 font-medium text-gray-900">📄 {file.name}</p>
-            <p className="text-gray-500">
+          <div className="min-w-0 max-w-full text-[15px] text-ward-muted">
+            <p className="mb-1 break-all text-[18px] font-bold text-ward-ink">{file.name}</p>
+            <p>
               크기: {formatSize(file.size)} &nbsp;|&nbsp; 길이: {formatDuration(duration)}
             </p>
-            <p className="mt-2 text-xs text-blue-500">다른 파일을 선택하려면 클릭하세요</p>
+            <p className="mt-2 text-[13px] font-bold text-ward-blue">다른 파일을 선택하려면 클릭하세요</p>
           </div>
         ) : (
-          <div className="text-gray-500">
-            <p className="mb-1 text-base">📁 파일을 드래그하거나 클릭하여 선택</p>
-            <p className="text-xs">MP4 / AVI / MOV · 최대 500MB · 최대 3분 (WebM은 100MB·30초 미만)</p>
+          <div className="text-ward-muted">
+            <p className="mb-1.5 text-[18px] font-bold text-ward-ink">파일을 드래그하거나 클릭하여 선택</p>
+            <p className="text-[13px]">MP4 / AVI / MOV · 최대 500MB · 최대 3분 (WebM은 100MB·30초 미만)</p>
           </div>
         )}
 
@@ -141,7 +148,7 @@ export default function DropZone({ file, onFileSelect, disabled = false }) {
       </div>
 
       {localError && (
-        <p className="mt-2 text-sm text-red-600" role="alert">
+        <p className="mt-2 text-[14px] font-bold text-[#991b1b]" role="alert">
           {localError}
         </p>
       )}

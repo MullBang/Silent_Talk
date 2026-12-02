@@ -1,5 +1,33 @@
 # 립리딩 프로젝트 — 개발 규칙 (설계문서 완성본 기준)
 
+> **2026-12-02 바탕화면 작업본(`병실도우미_UI개선_20261201`)의 화면 개선·거르기 서버·터널을 반영. `backend/`(동결된 판정·기준값·서버 코드)와 `commands.json`은 그대로다.**
+> - **거르기 서버** (`server/`, 사용법 [docs/병실_거르기서버_터널_사용법_2026-12-02.md](docs/병실_거르기서버_터널_사용법_2026-12-02.md)):
+>   - `server/server.py`가 원래 서버(`backend/main.py`)를 그대로 불러와 띄우고 두 가지만 덧붙인다. `backend/` 파일은 고치지 않는다(워커 스크립트 경로와 응답 형식의 `oov` 칸을 메모리에서만 바꾼다).
+>   - **거르기 점수** (`server/oov_worker.py`): 병실 묶음 결과에 `phrase.oov`(프레임당 점수 차이 `lr_frame`, 기준 `min_lr_frame` −0.6272·`enroll_alarm_distance` 0.34)를 더한다. 글자·점수·등록 거리는 원래 서버와 같다.
+>   - **화면 중계** (`server/ward_relay.py`): WebSocket `/ws/ward-relay`, 안내 `GET /api/ward/relay-info`. 다른 기기는 간호사 역할만, 접속 코드 필요, 인식·등록·목록 API는 이 PC만(`RemoteGuard`). 터널로 온 요청은 127.0.0.1로 보여도 다른 기기로 본다(`local_request`).
+>   - **실행:** `실행_거르기서버.cmd`(이 PC만), `실행_거르기서버_터널.cmd`(cloudflared 임시 터널), `실행_거르기서버_다른기기.cmd`(같은 와이파이). 원래 서버와 같은 8000번을 쓰므로 둘 중 하나만 켠다. 켠 뒤 `병실도우미_실행.bat`으로 화면을 연다.
+>   - **저장:** 등록·내 목록은 원래 서버와 같은 `backend/data`를 쓴다(작업본에서는 따로였다). 작업 파일은 `server/tmp`·`server/logs`.
+>   - **다른 기기용 화면:** `frontend/dist-relay`(`npm run build:relay`, `frontend/.env.relay`의 `VITE_API_BASE_URL=/`). 시연 노트북 묶음용 `frontend/dist`(`http://localhost:8000` 호출)와 따로 둔다. `.env.production`은 만들지 않는다(묶음 화면이 깨진다).
+>   - `server/cloudflared.exe`(55MB)는 커밋하지 않는다. 받는 곳과 SHA-256은 사용법 문서에 있다.
+> - **긴급 가능성 강·약** (`wardResult.js` `parseOov`·`possibleStrength`, `wardStore.js`, `nursePresentation.js`): 약한 카드는 흰 바탕·노란 테두리, 도착음 한 번, 반복음 없음. 원래 서버로 켜면 `phrase.oov`가 없어 모두 강이다. 알림은 없애지 않는다.
+>   - 근거(작업본 `oov_filter/` 분석 기록, 이 저장소에는 넣지 않음): 미리 고정한 규칙으로 P02 긴급 12/12 유지, 강한 거짓 긴급 132/308 → 4/308. 조정 자료 24/24, 161 → 32/316. 등록이 있어야 하고 살아난 클립의 여유는 좁다(거리 0.321, 기준 0.34).
+> - **간호사 답장** (`wardReply.js`, `CARD_REPLY`): 곧 갈게요 / 5분 안에 갈게요 / 다시 말해 주세요. 긴급 카드에는 "곧 갈게요"만. 답장하면 확인으로도 처리한다.
+> - **화면 개선:**
+>   - 첫 화면(`HomePage.jsx`, 해시 없음)에서 병실 화면·영상 분석으로 간다. 예전 업로드 화면은 `#upload`, 웹캠 실시간은 `#webcam`.
+>   - 업로드·녹화·결과·파일럿 촬영·웹캠 화면을 병실 화면과 같은 틀로 맞췄다(`components/ToolShell.jsx`, `toolStyles.js`, `tailwind.config.js`의 `ward-*` 색). 조원용 단독 촬영판도 모양이 같이 바뀐다.
+>   - 다시 시도 안내는 흰 카드('retry' 색 이름), 노랑은 알림이 나간 경우에만. 간호사 화면은 위쪽을 낮추고 빨간 카드 → 긴급 가능성(강 → 약) → 일반 요청 → 확인한 카드 순으로 둔다.
+>   - 확인 띠가 어떤 요청인지 알린다(`ackNoticeText`). 연습 도구는 화면 아래에 붙고, 조작 버튼이 가리지 않게 스크롤한다.
+> - **잘못 눌리던 입력** (`wardInput.js`): 페이지 스크롤바 누름은 스위치가 아니다(`pointerOnScrollbar`). 손가락 누름은 뗄 때 센다(`pointerPressMoment`). 소리·재생·밝기·F1~F24·한/영·화면 찍기 키는 스위치가 아니다(`isMachineControlKey`). 방향키·PageDown은 그대로 스위치다.
+> - **중계 안내 주소:** 화면은 `relayInfoBase(apiClient.defaults.baseURL)`로 묻는다. 이 PC의 화면은 `http://localhost:8000`으로, 서버가 준 화면(다른 기기)은 화면과 같은 주소로 묻는다.
+> - **검증:**
+>   - 자동 시험: 화면 288, 거르기 서버 73(`py -3.11 -B -m pytest server/tests -q -p no:cacheprovider`), 배포 75. 빌드 두 가지(`dist`, `dist-relay`) 성공. 서버(backend) 시험은 backend를 고치지 않아 다시 돌리지 않았다.
+>   - 거르기 서버를 실제로 켰다(터널 모드, 가짜 공개 주소). 기준값 0.70/−2.90/D 0.26 그대로, P01 W05 무음 클립은 W05로 고르고 `phrase.oov`가 붙었다.
+>   - 브라우저에서 서로 직접 통하지 않는 두 주소(`127.0.0.1:5173` 환자, `localhost:5173` 간호사)로 긴급 카드가 중계로 도착했다.
+>   - 터널 모양 요청: 화면 200, `/health`·목록 API·`/docs` 403, 중계 안내에는 접속 코드가 없다.
+> - **확인하지 못한 것:** 이 저장소에서 실제 cloudflared 터널을 켜는 것(작업본에서는 실제 터널로 확인한 기록이 있다. 여기서는 `cloudflared --version`과 해시만 봤다), 실행 파일(.cmd)을 직접 실행하는 것, 실제 휴대폰 접속, 실제 웹캠으로 약한 카드가 나오는 흐름, 실제 키보드의 소리 키와 실제 터치 화면.
+> - **지문 대상 코드:** 화면 판정 파일(`wardResult.js` 등)을 고쳤으므로 `ward_eval_tools.py report`의 `code_changed` 표시는 그대로 남는다. 기준값·`commands.json`·동결 파일·`backend/`는 그대로다. 고정 사례 66개 일치 시험은 통과한다.
+> - **시연 노트북 묶음:** `deploy/`는 고치지 않았다. 묶음에는 `server/`가 들어가지 않으므로 노트북은 원래 서버로 켜진다(강·약 구분과 중계 없음). 화면 개선은 묶음을 다시 만들면 들어간다.
+
 > **2026-12-02 선택 상자가 누르자마자 닫히던 문제 수정. 판정·기준값·서버·명령 목록은 그대로다.**
 > - **증상:** 설정 창의 선택 상자(명령 목록·보내기 전 확인 시간·내 입 모양 등록)와 연습 도구의 '시연할 명령'을 누르면 마우스를 떼는 순간 목록이 닫혀 고를 수 없었다.
 > - **원인:** `frontend/src/record/pointerFocus.js`의 `blurAfterPointerClick`이 누른 직후 포커스를 풀 때 선택 상자·글자 입력칸까지 풀었다.

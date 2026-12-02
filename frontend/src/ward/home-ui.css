@@ -1,0 +1,55 @@
+/* home-ui.css — 첫 화면(HomePage). 색·글꼴은 ui.css(.ward-app)를 따른다. 클래스는 home- 으로 시작한다. */
+.home-main { max-width: 1040px; margin: 0 auto; padding: 36px 28px 56px; word-break: keep-all; }
+.home-hero h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -.04em; line-height: 1.2; text-wrap: balance; }
+.home-hero p { margin: 10px 0 0; font-size: 16px; color: #52647a; }
+.home-main section { margin-top: 34px; }
+.home-main h2 { margin: 0 0 12px; font-size: 15px; font-weight: 700; color: #52647a; letter-spacing: -.01em; }
+.home-grid { display: grid; gap: 14px; }
+.home-grid + .home-grid { margin-top: 14px; }
+.home-grid.is-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.home-grid.is-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+.home-card {
+  display: flex; align-items: flex-start; gap: 14px; padding: 18px 20px; min-height: 84px;
+  background: white; border: 1px solid #d7dfeb; border-radius: 16px; color: #172b45; text-decoration: none;
+  box-shadow: 0 1px 2px rgba(23, 43, 69, .05); transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+.home-card:hover { border-color: #93a9da; box-shadow: 0 6px 18px rgba(23, 43, 69, .10); transform: translateY(-1px); }
+.home-card:active { transform: none; box-shadow: 0 1px 2px rgba(23, 43, 69, .05); }
+.home-icon { flex: none; margin-top: 1px; color: #1e40af; }
+.home-card-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.home-card-text strong { font-size: 18px; font-weight: 700; letter-spacing: -.03em; }
+.home-card-text > span { font-size: 14px; line-height: 1.45; color: #52647a; }
+.home-newtab { font-weight: 600; color: #52647a; }
+
+.home-card.is-primary { padding: 24px; min-height: 124px; }
+.home-card.is-primary .home-icon { width: 34px; height: 34px; }
+.home-card.is-primary .home-card-text strong { font-size: 24px; }
+.home-card.is-primary .home-card-text > span { font-size: 15px; }
+/* 맨 앞 카드(환자 화면)만 채운 색으로 강조한다. */
+.home-card.is-filled { background: #1e40af; border-color: #1e40af; color: white; }
+.home-card.is-filled :is(.home-icon, .home-newtab, .home-card-text > span) { color: #dbe6ff; }
+.home-card.is-filled:hover { background: #1b3a9c; border-color: #1b3a9c; }
+
+.home-more { margin: 14px 2px 0; font-size: 14px; color: #52647a; }
+.home-more a { color: #1e40af; font-weight: 600; text-underline-offset: 3px; }
+.home-note { margin: 40px 2px 0; font-size: 13px; color: #52647a; }
+
+.home-server {
+  display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 7px 12px;
+  border: 1px solid #d7dfeb; border-radius: 999px; background: white; font-size: 13px; font-weight: 600; color: #52647a;
+}
+.home-server-dot { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; }
+.home-server.is-up { color: #14532d; border-color: #b7dfc5; background: #f0faf3; }
+.home-server.is-up .home-server-dot { background: #16a34a; }
+.home-server.is-down { color: #7c4a03; border-color: #f0d9a8; background: #fff8e8; }
+.home-server.is-down .home-server-dot { background: #d97706; }
+
+@media (max-width: 767px) {
+  .home-main { padding: 24px 16px 40px; }
+  .home-hero h1 { font-size: 26px; }
+  .home-hero p { font-size: 15px; }
+  .home-grid.is-two, .home-grid.is-three { grid-template-columns: minmax(0, 1fr); }
+  .home-card.is-primary { min-height: 0; padding: 20px; }
+  .home-card.is-primary .home-card-text strong { font-size: 21px; }
+}

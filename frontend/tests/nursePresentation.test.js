@@ -9,7 +9,7 @@ test('card counts do not count merged requests as separate cards', () => {
     { id: 'b', kind: 'emergency_possible', acked: false, count: 1, lastAt: 30 },
     { id: 'c', kind: 'emergency', acked: true, count: 2, lastAt: 20 },
   ];
-  assert.deepEqual(nurseSummary(cards), { total: 3, open: 2, acked: 1, alarms: 1 });
+  assert.deepEqual(nurseSummary(cards), { total: 3, open: 2, acked: 1, alarms: 1, weak: 0 });
   const before = JSON.stringify(cards);
   assert.deepEqual(visibleNurseCards(cards, 'open').map((c) => c.id), ['b', 'a']);
   assert.deepEqual(visibleNurseCards(cards, 'acked').map((c) => c.id), ['c']);
@@ -26,15 +26,18 @@ test('wait time uses first unacknowledged time, not the latest repeat', () => {
   assert.equal(waitingText({}, 1000), '확인 대기');
 });
 
-test('unacknowledged alarm cards come first, then newest first', () => {
+test('unacknowledged alarm cards come first (emergency before possible), then newest first', () => {
   const cards = [
     { id: 'old-alarm', kind: 'emergency', acked: false, lastAt: 10 },
     { id: 'new-request', kind: 'request', acked: false, lastAt: 50 },
     { id: 'acked-alarm', kind: 'emergency_call', acked: true, lastAt: 60 },
     { id: 'possible', kind: 'emergency_possible', acked: false, lastAt: 40 },
+    { id: 'new-call', kind: 'emergency_call', acked: false, lastAt: 45 },
+    { id: 'new-possible', kind: 'emergency_possible', acked: false, lastAt: 70 },
   ];
-  assert.deepEqual(visibleNurseCards(cards, 'open').map((c) => c.id), ['possible', 'old-alarm', 'new-request']);
-  assert.deepEqual(visibleNurseCards(cards, 'all').map((c) => c.id), ['possible', 'old-alarm', 'new-request', 'acked-alarm']);
+  // 빨간 카드(긴급·긴급 호출)가 더 늦게 온 노란 카드(긴급 가능성)보다 위에 온다. 같은 묶음 안에서는 최신순.
+  assert.deepEqual(visibleNurseCards(cards, 'open').map((c) => c.id), ['new-call', 'old-alarm', 'new-possible', 'possible', 'new-request']);
+  assert.deepEqual(visibleNurseCards(cards, 'all').map((c) => c.id), ['new-call', 'old-alarm', 'new-possible', 'possible', 'new-request', 'acked-alarm']);
   assert.deepEqual(visibleNurseCards(cards, 'acked').map((c) => c.id), ['acked-alarm']);
 });
 

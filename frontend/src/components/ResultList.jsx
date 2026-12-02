@@ -32,12 +32,12 @@ export default function ResultList({ results }) {
 
   if (items.length === 0) {
     return (
-      <p className="py-8 text-center text-sm text-gray-400">인식된 구간이 없습니다.</p>
+      <p className="py-8 text-center text-[15px] text-ward-muted">인식된 구간이 없습니다.</p>
     );
   }
 
   return (
-    <ul className="divide-y divide-gray-100">
+    <ul className="divide-y divide-[#e4ebf3]">
       {items.map((item, idx) => {
         const marker = isNonRecognition(item.text);
         const candidate = lowConfidenceCandidate(item);
@@ -48,36 +48,36 @@ export default function ResultList({ results }) {
           !marker && typeof item.confidence === 'number' && item.confidence < 0.5;
 
         const textCls = marker
-          ? 'text-gray-400 line-through'
+          ? 'text-[#6b7a90] line-through'
           : lowConf
-            ? 'italic text-gray-400'
-            : 'text-gray-800';
+            ? 'italic text-[#6b7a90]'
+            : 'font-bold text-ward-ink';
 
         return (
-          <li key={idx} className="flex items-baseline gap-3 py-2">
-            <span className="shrink-0 font-mono text-xs text-gray-400">
+          <li key={idx} className="flex items-baseline gap-3 py-3">
+            <span className="shrink-0 text-[13px] tabular-nums text-ward-muted">
               [{msToClock(item.start_ms)}~{msToClock(item.end_ms)}]
             </span>
-            <span className="min-w-0 flex-1 text-sm">
+            <span className="min-w-0 flex-1 text-[18px] leading-relaxed">
               <span className={textCls}>{item.text}</span>
               {candidate && (
-                <span className="mt-0.5 block break-words text-xs text-gray-400">
+                <span className="mt-0.5 block break-words text-[13px] text-ward-muted">
                   낮은 신뢰도 추정: {candidate}
                   {typeof item.confidence === 'number' && ` (${item.confidence.toFixed(2)})`}
                 </span>
               )}
               {phrase && (phrase.accepted ? (
-                <span className="mt-1 block break-words rounded bg-blue-50 px-2 py-1 text-sm text-blue-900">
+                <span className="mt-1.5 block break-words rounded-[8px] bg-[#edf3ff] px-3 py-1.5 text-[15px] text-[#1e3a8a]">
                   지정 문장 모드: <strong>{phrase.text}</strong>
                 </span>
               ) : (
-                <span className="mt-1 block break-words text-xs text-gray-400">
+                <span className="mt-1 block break-words text-[13px] text-ward-muted">
                   지정 문장 모드: 목록에서 고르지 못했습니다 (가장 가까운 문장: {phrase.text})
                 </span>
               ))}
             </span>
             {typeof item.confidence === 'number' && !marker && (
-              <span className="shrink-0 text-xs text-gray-300">
+              <span className="shrink-0 text-[13px] tabular-nums text-ward-muted">
                 {item.confidence.toFixed(2)}
               </span>
             )}

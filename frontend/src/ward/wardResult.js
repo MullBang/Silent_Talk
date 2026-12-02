@@ -14,6 +14,10 @@
 //   그 밖                                               → not_chosen         (후보 스캐닝 + 확인 필요)
 // 하한(phrase.rule.possible_min_score)이 없으면(옛 서버 포함) 점수와 관계없이 1·2등에 긴급이 있으면 긴급 가능성이다(오늘과 같음).
 // 1등 점수는 phrase.score, 2등 점수는 phrase.score − phrase.margin이다.
+//
+// 긴급 가능성의 세기(strength, 2026-12-01): 판정표는 그대로 두고, 긴급 가능성 카드를 '강'과 '약'으로만 나눈다(possibleStrength).
+// 서버가 phrase.oov(목록 밖 말 거르기 점수)를 보내고 내 입 모양 등록 거리를 쓸 수 있을 때만 '약'이 될 수 있다. 그 밖에는 모두
+// '강'(지금과 같은 알림)이다. '약'도 간호사 화면에 카드로 남는다(알림을 없애지 않는다).
 
 import { DETECTION_FAILED_TEXT, NO_SPEECH_TEXT } from '../results/markers.js';
 import { WARD_PHRASE_SET, commandById } from './wardCommands.js';
@@ -92,6 +96,29 @@ export function parseWardRule(raw) {
 }
 
 /**
+ * 서버 phrase.oov(목록 밖 말 거르기 점수)를 읽는다. 없거나(원본 서버) 형식이 틀리면 null(세기를 나누지 않는다).
+ * @param {any} raw phrase.oov
+ * @returns {{minLrFrame:number, enrollAlarmDistance:number, lrFrame:Record<string, number>}|null}
+ */
+export function parseOov(raw) {
+  try {
+    if (!raw || typeof raw !== 'object' || !raw.rule || typeof raw.rule !== 'object') return null;
+    const minLrFrame = num(raw.rule.min_lr_frame);
+    const enrollAlarmDistance = num(raw.rule.enroll_alarm_distance);
+    if (minLrFrame === null || enrollAlarmDistance === null) return null;
+    const lrFrame = {};
+    if (raw.lr_frame && typeof raw.lr_frame === 'object') {
+      for (const [id, value] of Object.entries(raw.lr_frame)) {
+        if (num(value) !== null) lrFrame[id] = value;
+      }
+    }
+    return { minLrFrame, enrollAlarmDistance, lrFrame };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 첫 결과 항목의 enroll(match 모드)을 읽는다. store 모드·형식이 틀린 값은 null(등록 없음으로 본다).
  * 상태가 'ok'이고 등록 1등이 명령 목록 안일 때만 within이 참일 수 있다. accepted는 within이고 서버 accepted·agree가 참이며
  * 등록 1등이 글자 1등과 같을 때만 참이다(서버 값이 서로 맞지 않으면 고르지 않는 쪽으로 본다).
@@ -131,8 +158,9 @@ export function parseEnrollMatch(raw, index, phraseId) {
 /**
  * 결과 배열을 병실 판정 입력 하나로 요약한다.
  *
- * - 결과 한 건 + 병실 묶음 phrase → {kind:'phrase', accepted, command, runnerUp, score, margin, rule, floor, enroll}.
+ * - 결과 한 건 + 병실 묶음 phrase → {kind:'phrase', accepted, command, runnerUp, score, margin, rule, floor, enroll, oov}.
  *   accepted는 phrase.accepted === true일 때만. rule·enroll이 없으면(옛 서버) null이고 floor도 null이다.
+ *   oov는 서버가 phrase.oov를 보냈을 때만 있고(기본 목록만, 내 목록은 기준을 재지 않아 null), 긴급 가능성의 세기에만 쓴다.
  * - 전부 [발화 없음] 또는 [검출 실패 구간] → {kind:'no_speech'} (입 움직임이 안 보임).
  * - 여러 창·일부 검출 실패·정렬 불가(짧음)·다른 묶음·모르는 ID·다른 목록(목록 ID·지문이 다름) → {kind:'no_phrase', reason}.
  *
@@ -174,6 +202,7 @@ export function classifyWardResults(results, index) {
       rule,
       floor: rule ? rule.possibleMinScore : null,
       enroll: parseEnrollMatch(items[0].enroll, index, command.id),
+      oov: index?.customList ? null : parseOov(phrase.oov),
     };
   } catch {
     return { kind: 'no_phrase', reason: 'empty' };
@@ -206,20 +235,52 @@ function dedupeCommands(list) {
   return out;
 }
 
+/** 긴급 가능성의 세기. 'strong'은 지금과 같은 알림(반복음·맨 위), 'weak'는 조용한 카드. */
+export const POSSIBLE_STRENGTHS = Object.freeze(['strong', 'weak']);
+
+/**
+ * 긴급 가능성 카드의 세기. 아래 가운데 하나라도 맞으면 'strong', 모두 아닐 때만 'weak'다.
+ *   - 서버가 거르기 점수(oov)를 보내지 않았거나, 등록 거리를 쓸 수 없다(등록 없음·미완성·상태가 ok가 아님)
+ *   - 등록으로 고른 명령이 긴급이다
+ *   - 등록 1등이 긴급이고 거리가 D 안이거나 oov.enrollAlarmDistance 이하이다
+ *   - 글자 1·2등의 긴급 후보 가운데 프레임당 점수 차이(lrFrame)가 oov.minLrFrame 이상이거나 값을 모르는 것이 있다
+ * 값을 모르거나 형식이 틀리면 놓치지 않도록 'strong'으로 본다.
+ * @param {{command:object, runnerUp:object|null, enroll:object|null, oov:object|null, chosen?:object|null,
+ *   via?:'text'|'enroll'|null}} input
+ * @returns {'strong'|'weak'}
+ */
+export function possibleStrength({ command, runnerUp, enroll, oov, chosen = null, via = null }) {
+  try {
+    if (!oov || num(oov.minLrFrame) === null || num(oov.enrollAlarmDistance) === null) return 'strong';
+    if (!enroll || enroll.status !== 'ok' || !enroll.top || num(enroll.distance) === null) return 'strong';
+    if (via === 'enroll' && chosen?.emergency) return 'strong';
+    if (enroll.top.emergency && (enroll.within || enroll.distance <= oov.enrollAlarmDistance)) return 'strong';
+    for (const c of dedupeCommands([command, runnerUp])) {
+      if (!c.emergency) continue;
+      const value = num(oov.lrFrame?.[c.id]);
+      if (value === null || value >= oov.minLrFrame) return 'strong';
+    }
+    return 'weak';
+  } catch {
+    return 'strong';
+  }
+}
+
 /**
  * 판정표를 적용한다 (metrics.py decide()와 같은 결과, 위 머리말 표 참고).
  *
  * @param {ReturnType<typeof classifyWardResults>} outcome
  * @returns {{outcome:string, chosenId:string|null, via:'text'|'enroll'|null, textPass:boolean, conflict:boolean,
  *   enrollAlarm:boolean, textAlarm:boolean, command:object|null, chosen:object|null, candidates:Array<object>,
- *   reason:string|null}}
+ *   reason:string|null, strength:'strong'|'weak'|null}}
+ *   strength는 outcome이 emergency_possible일 때만 값이 있다(possibleStrength). 판정(outcome)에는 영향을 주지 않는다.
  *   enrollAlarm은 metrics와 같게 '등록 1등 때문에만' 긴급 가능성이 된 경우에만 참이다. candidates는 긴급 가능성·후보 스캐닝에
  *   쓸 명령 목록이다(긴급 가능성: 고른 명령 또는 글자 1등, 2등, 거리 안의 긴급 등록 1등).
  */
 export function decideWard(outcome) {
   const base = {
     outcome: 'no_result', chosenId: null, via: null, textPass: false, conflict: false, enrollAlarm: false, textAlarm: false,
-    command: null, chosen: null, candidates: [], reason: null,
+    command: null, chosen: null, candidates: [], reason: null, strength: null,
   };
   try {
     if (!outcome || typeof outcome !== 'object') return { ...base, reason: 'empty' };
@@ -245,9 +306,11 @@ export function decideWard(outcome) {
       const chosen = enroll.top;
       // 등록으로 고른 일반 명령이라도 글자 2등(하한 이상)이 긴급이면 등록이 없을 때처럼 긴급 가능성으로 둔다(알림을 없애지 않음).
       const runnerAlarm = !!runnerUp?.emergency && atOrAboveFloor(rank2, floor);
+      const possible = chosen.emergency || runnerAlarm;
       return {
-        ...out, outcome: (chosen.emergency || runnerAlarm) ? 'emergency_possible' : 'request', chosenId: chosen.id, via: 'enroll',
+        ...out, outcome: possible ? 'emergency_possible' : 'request', chosenId: chosen.id, via: 'enroll',
         chosen, textAlarm: !chosen.emergency && runnerAlarm, candidates: dedupeCommands([chosen, runnerUp]),
+        strength: possible ? possibleStrength({ command, runnerUp, enroll, oov: outcome.oov, chosen, via: 'enroll' }) : null,
       };
     }
     const conflict = within && enroll.top.id !== command.id;
@@ -258,6 +321,7 @@ export function decideWard(outcome) {
       return {
         ...out, outcome: 'emergency_possible', conflict, textAlarm, enrollAlarm: enrollAlarmRaw && !textAlarm,
         candidates: dedupeCommands([command, runnerUp, enrollAlarmRaw ? enroll.top : null]),
+        strength: possibleStrength({ command, runnerUp, enroll, oov: outcome.oov }),
       };
     }
     return { ...out, outcome: 'not_chosen', conflict, candidates: dedupeCommands([command, runnerUp]) };

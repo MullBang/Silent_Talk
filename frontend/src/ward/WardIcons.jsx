@@ -19,6 +19,20 @@ export function AlertIcon({ size = '1em', title = '긴급' }) {
 }
 
 /**
+ * 다시 시도 아이콘 (둥근 화살표). 옆에 '다시 시도' 글자가 있어 장식으로만 쓴다.
+ * @param {{size?: number|string}} props
+ * @returns {JSX.Element}
+ */
+export function RetryIcon({ size = '1em' }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ flex: 'none' }}>
+      <path d="M20 12a8 8 0 1 1-2.6-5.9" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" />
+      <path d="M20.5 3.5v5h-5" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
  * 확인 표시 아이콘.
  * @param {{size?: number|string, title?: string}} props
  * @returns {JSX.Element}

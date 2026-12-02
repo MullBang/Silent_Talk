@@ -7,7 +7,9 @@ import {
   ACK_ONLY_ACTIONS, CANCEL_COMMAND_ID, INITIAL_ROOM, WARD_PHRASE_SET, applyRoomAction, buildCommandIndex, commandById,
   describeRoom, roomActionTiming, roomSummary,
 } from '../src/ward/wardCommands.js';
-import { NURSE_NON_FORWARD_KEYS, forwardIsSwitch, keyIsSwitch, pointerIsSwitch } from '../src/ward/wardInput.js';
+import {
+  NURSE_NON_FORWARD_KEYS, forwardIsSwitch, isMachineControlKey, keyIsSwitch, pointerIsSwitch, pointerOnScrollbar, pointerPressMoment,
+} from '../src/ward/wardInput.js';
 import { createWardState, stepWard } from '../src/ward/wardMachine.js';
 import { WARD_POLL_INTERVAL_MS, pollWardResult } from '../src/ward/wardPoll.js';
 import { PRACTICE_SCENARIOS, practiceResults } from '../src/ward/wardPractice.js';
@@ -145,9 +147,21 @@ test('스위치 입력: 아무 키·포인터, 단 글자 입력 칸·설정 버
   assert.equal(keyIsSwitch({ key: ' ', target: body }), true);
   assert.equal(keyIsSwitch({ key: 'Enter', target: body }), true);
   assert.equal(keyIsSwitch({ key: 'a', target: el('DIV', true) }), true, '버튼이 아닌 곳은 스위치');
-  assert.equal(keyIsSwitch({ key: 'F1', target: body }), true);
   for (const key of ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'F5', 'F11', 'F12']) {
     assert.equal(keyIsSwitch({ key, target: body }), false, key);
+  }
+  // 컴퓨터를 조작하는 키는 스위치가 아니다: 소리를 줄이려고 세 번 누른 키가 긴급 호출이 되지 않게.
+  for (const key of ['F1', 'F3', 'F10', 'F24', 'AudioVolumeUp', 'AudioVolumeDown', 'AudioVolumeMute', 'MediaPlayPause',
+    'BrightnessDown', 'LaunchMail', 'BrowserBack', 'HangulMode', 'HanjaMode', 'PrintScreen', 'VolumeUp']) {
+    assert.equal(keyIsSwitch({ key, target: body }), false, key);
+    assert.equal(forwardIsSwitch({ key, target: body }), false, `간호사 창에서도 ${key}는 넘기지 않는다`);
+  }
+  assert.equal(isMachineControlKey('F25'), false);
+  assert.equal(isMachineControlKey('F'), false, '글자 F는 스위치');
+  assert.equal(isMachineControlKey('Media'), false);
+  assert.equal(isMachineControlKey(undefined), false);
+  for (const key of ['f', 'F', '1', 'ArrowDown', 'PageDown', 'Backspace', 'Process']) {
+    assert.equal(keyIsSwitch({ key, target: body }), true, `${key}는 스위치`);
   }
   assert.equal(keyIsSwitch({ key: 'r', ctrlKey: true, target: body }), false);
   assert.equal(keyIsSwitch({ key: '1', target: el('INPUT', true) }), false);
@@ -160,10 +174,35 @@ test('스위치 입력: 아무 키·포인터, 단 글자 입력 칸·설정 버
   assert.equal(pointerIsSwitch({ button: 0, pointerType: 'mouse', target: el('BUTTON', true) }), false);
 });
 
+test('스위치 입력: 페이지 스크롤바를 누른 것은 스위치가 아니고, 손가락 누름은 뗄 때 센다', () => {
+  const root = { tagName: 'HTML', clientWidth: 1351, clientHeight: 768, closest: () => null };
+  const body = { tagName: 'BODY', closest: () => null };
+  const at = (target, clientX, clientY, extra = {}) => ({ button: 0, pointerType: 'mouse', target, clientX, clientY, ...extra });
+  assert.equal(pointerOnScrollbar(at(root, 1361, 338), { root }), true, '세로 스크롤바');
+  assert.equal(pointerOnScrollbar(at(root, 600, 775), { root }), true, '가로 스크롤바');
+  assert.equal(pointerOnScrollbar(at(root, 600, 338), { root }), false, '빈 바탕은 스크롤바가 아니다');
+  assert.equal(pointerOnScrollbar(at(body, 1361, 338), { root }), false, 'html이 아닌 요소는 스크롤바로 보지 않는다');
+  assert.equal(pointerOnScrollbar({ target: root }, { root }), false, '좌표를 모르면 스크롤바로 보지 않는다');
+  assert.equal(pointerOnScrollbar(at(root, 1361, 338), { root: { clientWidth: 0, clientHeight: 0 } }), false);
+  assert.equal(pointerOnScrollbar(null), false);
+  assert.equal(pointerIsSwitch(at(root, 1361, 338), { root }), false, '스크롤바 누름은 스위치가 아니다');
+  assert.equal(pointerIsSwitch(at(root, 600, 338), { root }), true, '빈 바탕 누름은 스위치');
+  assert.equal(pointerIsSwitch(at(body, 1361, 338), { root }), true);
+  assert.equal(pointerPressMoment({ pointerType: 'touch' }), 'up', '손가락은 뗄 때 (화면 밀기는 취소되어 세지 않는다)');
+  assert.equal(pointerPressMoment({ pointerType: 'mouse' }), 'down');
+  assert.equal(pointerPressMoment({ pointerType: 'pen' }), 'down');
+  assert.equal(pointerPressMoment({}), 'down');
+  assert.equal(pointerPressMoment(null), 'down');
+  const ward = src('../src/pages/WardPage.jsx');
+  assert.match(ward, /window\.addEventListener\('pointerup', onPointerUp\);/);
+  assert.match(ward, /window\.addEventListener\('pointercancel', onPointerCancel\);/);
+  assert.match(ward, /if \(pointerPressMoment\(e\) === 'up'\) \{\s*touchDown\.add\(e\.pointerId\);/);
+});
+
 test('간호사 창 → 환자 창 넘기기: 스위치 키는 넘기고, 목록을 넘겨 보는 이동 키는 넘기지 않는다', () => {
   const body = { tagName: 'BODY', closest: () => null };
   const button = { tagName: 'BUTTON', closest: (sel) => (sel === '[data-no-switch]' ? {} : null) };
-  for (const key of [' ', 'Enter', 'a', 'F1']) assert.equal(forwardIsSwitch({ key, target: body }), true, key);
+  for (const key of [' ', 'Enter', 'a']) assert.equal(forwardIsSwitch({ key, target: body }), true, key);
   assert.deepEqual(NURSE_NON_FORWARD_KEYS, ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End']);
   for (const key of NURSE_NON_FORWARD_KEYS) {
     assert.equal(forwardIsSwitch({ key, target: body }), false, key);
@@ -228,6 +267,7 @@ test('연습 결과: 장면마다 기대한 판정과 상태도 경로', () => {
     accepted_normal: ['phrase', true, 'confirm'],
     accepted_emergency: ['phrase', true, 'idle'],
     uncertain_emergency: ['phrase', false, 'idle'],
+    uncertain_emergency_weak: ['phrase', false, 'idle'],
     uncertain_normal: ['phrase', false, 'scan'],
     enroll_normal: ['phrase', false, 'confirm'],
     enroll_emergency: ['phrase', false, 'idle'],

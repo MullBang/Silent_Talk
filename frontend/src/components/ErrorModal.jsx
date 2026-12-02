@@ -26,32 +26,37 @@ export default function ErrorModal({ type, message, onRetry, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f1e33]/55 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="error-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-[20px] border border-ward-line bg-white p-6 text-ward-ink shadow-[0_18px_50px_rgba(15,30,51,0.28)]" style={{ wordBreak: 'keep-all' }}>
         {/* 헤더 + 닫기 */}
         <div className="mb-4 flex items-start justify-between">
           <h2
             id="error-modal-title"
-            className="text-lg font-semibold text-red-600"
+            className="flex items-center gap-2 text-[20px] font-extrabold text-[#991b1b]"
           >
-            ⚠ 오류
+            <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 2 20.5h20L12 3Z" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" />
+              <path d="M12 9.5v5" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
+              <circle cx="12" cy="17.6" r="1.4" fill="currentColor" />
+            </svg>
+            오류
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="닫기"
-            className="rounded p-1 text-gray-400 transition hover:bg-gray-100 hover:text-gray-600"
+            className="rounded-[8px] px-2 py-1 text-[16px] text-ward-muted transition hover:bg-ward-soft hover:text-ward-ink"
           >
             ✕
           </button>
         </div>
 
         {/* 메시지 */}
-        <p className="mb-6 text-sm leading-relaxed text-gray-700">{text}</p>
+        <p className="mb-6 text-[16px] leading-relaxed text-ward-ink">{text}</p>
 
         {/* 액션 버튼 */}
         <div className="flex justify-end gap-2">
@@ -60,7 +65,7 @@ export default function ErrorModal({ type, message, onRetry, onClose }) {
               type="button"
               onClick={onRetry}
               aria-label="재시도"
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-700"
+              className="min-h-[44px] rounded-[10px] border border-ward-blue bg-ward-blue px-5 text-[15px] font-bold text-white transition hover:bg-ward-blueDark"
             >
               재시도
             </button>
@@ -69,7 +74,7 @@ export default function ErrorModal({ type, message, onRetry, onClose }) {
             type="button"
             onClick={onClose}
             aria-label="닫기"
-            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
+            className="min-h-[44px] rounded-[10px] border border-[#ced8e5] bg-white px-5 text-[15px] font-bold text-[#183c65] transition hover:bg-[#eef3f9]"
           >
             닫기
           </button>

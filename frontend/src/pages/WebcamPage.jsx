@@ -1,7 +1,10 @@
 // WebcamPage — 실제 영상 시각으로 리샘플한 입술 ROI를 전송한다. 음성 입력은 사용하지 않는다.
+// 틀과 색은 병실 화면과 같다 (ToolShell, toolStyles). 넓은 화면에서는 카메라와 자막·조작 칸을 나란히 둔다.
 import React, { useEffect, useRef, useState } from 'react';
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
 import ErrorModal from '../components/ErrorModal';
+import ToolShell from '../components/ToolShell';
+import { BTN_PRIMARY, BTN_SECONDARY, BTN_STOP, CARD, NOTE, NOTE_OK, NOTE_WARN, PAGE_LEAD, PAGE_TITLE } from '../components/toolStyles';
 import { resolveFaceLandmarkerModel } from '../mediapipeAssets';
 import {
   ACK_TIMEOUT_MS, CALIBRATION_MS, CHUNK_FRAMES, DEFAULT_THRESHOLDS,
@@ -14,7 +17,7 @@ import { ChunkTransport, SpeechSegmenter, TimestampResampler } from '../webcamSt
 const PHASE = { IDLE: 'IDLE', PERMISSION_REQUEST: 'PERMISSION_REQUEST', CALIBRATING: 'CALIBRATING',
   ACTIVE: 'ACTIVE', LISTENING: 'LISTENING', STOPPING: 'STOPPING', STOPPED: 'STOPPED' };
 
-export default function WebcamPage({ onBack }) {
+export default function WebcamPage({ onBack, onHome }) {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const rt = useRef(null);
@@ -231,141 +234,137 @@ export default function WebcamPage({ onBack }) {
   const started = phase !== PHASE.IDLE && phase !== PHASE.STOPPED;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      {/* 헤더 */}
-      <header className="mb-3 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-gray-900">👄 립리딩 텍스트 변환</h1>
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="영상 업로드 모드로 전환"
-          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50"
-        >
-          영상 업로드 모드 →
+    <ToolShell
+      current="웹캠 실시간"
+      wide
+      onHome={onHome}
+      actions={onBack && (
+        <button type="button" onClick={onBack} aria-label="영상 업로드 모드로 전환">
+          영상 파일 분석
         </button>
+      )}
+    >
+      {/* 제목 */}
+      <header className="mb-5">
+        <h1 className={PAGE_TITLE}>
+          웹캠 실시간{' '}
+          <span className="ml-1 inline-block rounded-[6px] border border-ward-line px-2 py-0.5 align-middle text-[13px] font-bold tracking-normal text-ward-muted">실험</span>
+        </h1>
+        <p className={PAGE_LEAD}>Chrome/Edge 권장 · HTTPS 또는 localhost 필요 · 한 번에 8초 이내로 말씀해 주세요</p>
       </header>
-      <p className="mb-3 text-xs text-amber-600">
-        ⚠ Chrome/Edge 권장 · HTTPS 또는 localhost 필요 · 한 번에 8초 이내로 말씀해 주세요
-      </p>
 
-      {phase === PHASE.PERMISSION_REQUEST && <p role="status" className="mb-2 text-sm text-blue-700">서버와 카메라를 준비하고 있습니다.</p>}
-      {phase === PHASE.STOPPING && <p role="status" className="mb-2 text-sm text-blue-700">남은 발화의 결과를 기다리고 있습니다.</p>}
-      {/* 캘리브레이션 배너 */}
-      {phase === PHASE.CALIBRATING && (
-        <div className="mb-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-700">
-          캘리브레이션 중... 잠시 가만히 계세요 ({calibCountdown}초)
-        </div>
-      )}
-      {[PHASE.ACTIVE, PHASE.LISTENING].includes(phase) && !calibWarning && (
-        <div className="mb-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-700">
-          캘리브레이션 완료 ✓
-        </div>
-      )}
-      {calibWarning && (
-        <div className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">
-          캘리브레이션 실패 — 기본값으로 진행합니다.
-        </div>
-      )}
-
-      {/* 비디오 + 오버레이 */}
-      <div className="relative overflow-hidden rounded-2xl bg-black">
-        <video
-          ref={videoRef}
-          playsInline
-          muted
-          className="h-auto w-full"
-          style={{ transform: 'scaleX(-1)' }} // Mirror
-        />
-        {/* SVG 가이드라인 오버레이 */}
-        <svg
-          className="pointer-events-none absolute inset-0 h-full w-full"
-          viewBox="0 0 100 100"
-          preserveAspectRatio="none"
-        >
-          <ellipse
-            cx="50"
-            cy="50"
-            rx="22"
-            ry="30"
-            fill="none"
-            strokeWidth="0.8"
-            strokeDasharray="2 2"
-            stroke={guidelineOk ? '#22c55e' : '#ef4444'}
-          />
-        </svg>
-        {/* V-VAD 인디케이터 */}
-        <div className="absolute right-3 top-3 flex items-center gap-2 rounded-full bg-black/40 px-2 py-1">
-          <span
-            className={`inline-block h-3 w-3 rounded-full ${
-              vvadActive ? 'animate-pulse bg-green-400' : 'bg-gray-400'
-            }`}
-          />
-          <span className="text-xs text-white">
-            {vvadActive ? '발화 인식 중' : '대기'}
-          </span>
-        </div>
-        {/* 숨김 캔버스 (ROI 크롭) */}
-        <canvas ref={canvasRef} className="hidden" />
-      </div>
-
-      {missWarning && (
-        <p className="mt-2 text-sm text-red-600" role="alert">
-          입술이 잘 보이도록 맞춰주세요. 추적이 끊긴 발화는 다시 말씀해 주세요.
-        </p>
-      )}
-
-      {/* 자막 영역 (최근 5개) */}
-      <div className="mt-4 min-h-[6rem] rounded-2xl bg-gray-900 p-4">
-        {subtitles.length === 0 ? (
-          <p className="text-sm text-gray-500">자막이 여기에 표시됩니다.</p>
-        ) : (
-          subtitles.map((line) => (
-            <p
-              key={line.key}
-              className={`text-base ${line.final ? 'text-white' : 'italic text-gray-400'}`}
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(320px,1fr)]">
+        {/* 비디오 + 오버레이 */}
+        <section className={`${CARD} !p-4`} aria-label="카메라">
+          <div className="relative min-h-[200px] overflow-hidden rounded-[14px] bg-[#111827]">
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              className="h-auto w-full"
+              style={{ transform: 'scaleX(-1)' }} // Mirror
+            />
+            {/* SVG 가이드라인 오버레이 */}
+            <svg
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
             >
-              {line.text}
+              <ellipse
+                cx="50"
+                cy="50"
+                rx="22"
+                ry="30"
+                fill="none"
+                strokeWidth="0.8"
+                strokeDasharray="2 2"
+                stroke={guidelineOk ? '#22c55e' : '#ef4444'}
+              />
+            </svg>
+            {/* V-VAD 인디케이터 */}
+            <div className="absolute right-3 top-3 flex items-center gap-2 rounded-full bg-black/50 px-3 py-1.5">
+              <span
+                className={`inline-block h-3 w-3 rounded-full ${
+                  vvadActive ? 'animate-pulse bg-green-400' : 'bg-gray-400'
+                }`}
+              />
+              <span className="text-[13px] font-bold text-white">
+                {vvadActive ? '발화 인식 중' : '대기'}
+              </span>
+            </div>
+            {/* 숨김 캔버스 (ROI 크롭) */}
+            <canvas ref={canvasRef} className="hidden" />
+          </div>
+
+          {missWarning && (
+            <p className={`mt-3 ${NOTE_WARN}`} role="alert">
+              입술이 잘 보이도록 맞춰주세요. 추적이 끊긴 발화는 다시 말씀해 주세요.
             </p>
-          ))
-        )}
-      </div>
+          )}
+        </section>
 
-      {/* 컨트롤 */}
-      <div className="mt-4 flex items-center gap-2">
-        {!started ? (
-          <button
-            type="button"
-            onClick={handleStart}
-            aria-label="시작"
-            className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-          >
-            ▶ 시작
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleStop}
-            disabled={phase === PHASE.STOPPING}
-            aria-label="정지"
-            className="rounded-xl bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
-          >
-            ■ 정지
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleClearSubtitles}
-          aria-label="자막 초기화"
-          className="rounded-xl border border-gray-300 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
-        >
-          자막 초기화
-        </button>
-      </div>
+        <section className={`${CARD} flex flex-col gap-4`} aria-label="자막과 조작">
+          {phase === PHASE.PERMISSION_REQUEST && <p role="status" className={NOTE}>서버와 카메라를 준비하고 있습니다.</p>}
+          {phase === PHASE.STOPPING && <p role="status" className={NOTE}>남은 발화의 결과를 기다리고 있습니다.</p>}
+          {/* 캘리브레이션 배너 */}
+          {phase === PHASE.CALIBRATING && (
+            <div className={NOTE}>
+              캘리브레이션 중... 잠시 가만히 계세요 ({calibCountdown}초)
+            </div>
+          )}
+          {[PHASE.ACTIVE, PHASE.LISTENING].includes(phase) && !calibWarning && (
+            <div className={NOTE_OK}>
+              캘리브레이션 완료
+            </div>
+          )}
+          {calibWarning && (
+            <div className={NOTE_WARN}>
+              캘리브레이션 실패 — 기본값으로 진행합니다.
+            </div>
+          )}
 
-      {/* 개인정보 안내 (항상 표시) */}
-      <p className="mt-4 text-xs text-gray-500">
-        ℹ 영상은 서버에 저장되지 않습니다.
-      </p>
+          {/* 자막 영역 (최근 5개) */}
+          <div className="min-h-[9rem] rounded-[14px] bg-[#111827] p-5" aria-live="polite">
+            {subtitles.length === 0 ? (
+              <p className="text-[15px] text-[#9aa8bd]">자막이 여기에 표시됩니다.</p>
+            ) : (
+              subtitles.map((line) => (
+                <p
+                  key={line.key}
+                  className={`text-[20px] leading-relaxed ${line.final ? 'font-bold text-white' : 'italic text-[#9aa8bd]'}`}
+                >
+                  {line.text}
+                </p>
+              ))
+            )}
+          </div>
+
+          {/* 컨트롤 */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!started ? (
+              <button type="button" onClick={handleStart} aria-label="시작" className={`flex-1 ${BTN_PRIMARY}`}>
+                시작
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleStop}
+                disabled={phase === PHASE.STOPPING}
+                aria-label="정지"
+                className={`flex-1 ${BTN_STOP}`}
+              >
+                정지
+              </button>
+            )}
+            <button type="button" onClick={handleClearSubtitles} aria-label="자막 초기화" className={`${BTN_SECONDARY} !min-h-[52px]`}>
+              자막 초기화
+            </button>
+          </div>
+
+          {/* 개인정보 안내 (항상 표시) */}
+          <p className="text-[13px] text-ward-muted">영상은 서버에 저장되지 않습니다.</p>
+        </section>
+      </div>
 
       {/* 에러 모달 */}
       {modal && (
@@ -379,6 +378,6 @@ export default function WebcamPage({ onBack }) {
           onClose={() => setModal(null)}
         />
       )}
-    </div>
+    </ToolShell>
   );
 }

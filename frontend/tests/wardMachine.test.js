@@ -533,10 +533,13 @@ test('간호사 확인 → "간호사가 확인했어요" 표시(10초), 보낸 
   const v = wardView(c.state, T0 + 15000);
   assert.equal(v.acked, true);
   assert.equal(v.sub, '간호사가 확인했어요');
+  assert.equal(v.ackedText, '‘물을 마시고 싶어요’ · 간호사가 확인했어요', '어떤 요청을 확인했는지 함께 알린다');
   const later = feed(c.state, [{ type: 'TICK', at: T0 + 15000 + ACK_NOTICE_MS }]);
   assert.equal(wardView(later.state, T0 + 15000 + ACK_NOTICE_MS).acked, false);
+  assert.equal(wardView(later.state, T0 + 15000 + ACK_NOTICE_MS).ackedText, null);
   // 모르는 카드라도 같은 병실이면 표시 (환자 창을 새로 연 뒤의 확인)
   assert.equal(wardView(feed(fresh(), [{ type: 'NURSE_ACK', at: T0, cardIds: ['x-1'], room: '305' }]).state, T0).acked, true);
+  assert.equal(wardView(feed(fresh(), [{ type: 'NURSE_ACK', at: T0, cardIds: ['x-1'], room: '305' }]).state, T0).ackedText, '간호사가 확인했어요', '모르는 카드는 요청 이름 없이');
   assert.equal(wardView(feed(fresh(), [{ type: 'NURSE_ACK', at: T0, cardIds: ['x-1'], room: '999' }]).state, T0).acked, false);
 });
 

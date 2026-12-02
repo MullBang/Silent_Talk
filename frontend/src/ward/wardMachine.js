@@ -19,6 +19,7 @@ import {
   INITIAL_ROOM, TEMPERATURE_ACTIONS, TEMPERATURE_HINT, applyRoomAction, commandById, isCancelCommand, roomActionTiming,
 } from './wardCommands.js';
 import { NO_PHRASE_REASON_TEXT, classifyWardResults, decideWard } from './wardResult.js';
+import { REPLY_NOTICE_MS, replyById, replyNoticeText, replySpeakText } from './wardReply.js';
 import { normalizeSettings } from './wardSettings.js';
 
 /** 이 간격(ms)보다 짧게 이어진 누름은 하나로 친다 (마지막으로 받아들인 누름 기준). 키 반복(repeat)은 항상 무시. */
@@ -58,6 +59,8 @@ export const WARD_TEXT = Object.freeze({
   confirmSub: (sec) => `${sec}초 뒤 간호사실로 보냅니다 · 스위치 = 취소`,
   sent: '간호사실에 보냈어요',
   acked: '간호사가 확인했어요',
+  ackedOne: (text) => `‘${text}’ · 간호사가 확인했어요`,
+  ackedMany: (count) => `요청 ${count}건 · 간호사가 확인했어요`,
   cancelled: '보내지 않았어요',
   cancelledSub: '다시 누르면 새로 녹화합니다',
   emergencySub: '간호사실에 바로 알렸어요 · 이 화면에서는 취소할 수 없어요',
@@ -164,6 +167,7 @@ export function createWardState({
     cards: {},
     cardOrder: [],
     ackNotice: null, // {cardIds, until}
+    replyNotice: null, // {cardIds, replyId, until} 간호사 답장 띠
     room,
   };
 }
@@ -502,11 +506,15 @@ function endScanTimeout(s, at, effects) {
 // 결과 처리 (9.3 판정 규칙)
 // ---------------------------------------------------------------------------
 
-/** '긴급 가능성, 확인 필요' 카드를 바로 보낸다. 환자 화면은 대기로 돌아가 후보를 보여 준다. */
-function sendPossible(s, at, commands, enroll, effects) {
+/**
+ * '긴급 가능성, 확인 필요' 카드를 바로 보낸다. 환자 화면은 대기로 돌아가 후보를 보여 준다.
+ * strength가 'weak'이면 카드에 strength:'weak'를 붙인다(간호사 화면이 조용한 카드로 보인다). 그 밖에는 예전 카드 모양 그대로다.
+ */
+function sendPossible(s, at, commands, enroll, effects, strength = null) {
   const candidates = commands.map(candidateOf);
   const { s: s1, card } = addCard(s, at, {
     kind: 'emergency_possible', text: WARD_TEXT.emergencyPossibleCard, candidates, enroll,
+    ...(strength === 'weak' ? { strength: 'weak' } : {}),
   }, effects);
   return toIdle(s1, { kind: 'emergency_possible', cardId: card.id, candidates, enroll });
 }
@@ -542,7 +550,7 @@ function handleOutcome(s, at, outcome, effects) {
       case 'request':
         return startConfirm(s0, at, d.chosen, effects, enrollTag);
       case 'emergency_possible':
-        return sendPossible(s0, at, d.candidates, enrollTag, effects);
+        return sendPossible(s0, at, d.candidates, enrollTag, effects, d.strength);
       default:
         return startCandidateScan(s0, at, outcome.command, outcome.runnerUp, effects);
     }
@@ -558,6 +566,7 @@ function handleOutcome(s, at, outcome, effects) {
 function advance(state, at, effects) {
   let s = state;
   if (s.ackNotice && at >= s.ackNotice.until) s = { ...s, ackNotice: null };
+  if (s.replyNotice && at >= s.replyNotice.until) s = { ...s, replyNotice: null };
   if (s.phase === 'confirm' && s.confirm && at >= s.confirm.endsAt) {
     s = finishConfirm(s, s.confirm.endsAt, effects);
   }
@@ -676,6 +685,64 @@ function handleAck(state, at, cardIds, room) {
   return s;
 }
 
+/**
+ * 간호사 답장을 받았다. 그 카드는 확인된 것으로도 처리하고(handleAck와 같다), 답장 띠를 띄우고 읽어 준다.
+ * 답장 띠가 '확인했어요' 띠를 대신한다(같은 카드에 띠 두 개를 보이지 않는다). 모르는 답장 ID면 확인으로만 처리한다.
+ */
+function handleReply(state, at, cardIds, room, replyId, effects) {
+  let s = handleAck(state, at, cardIds, room);
+  if (!replyById(replyId)) return s;
+  const known = cardIds.some((id) => !!s.cards[id]);
+  if (!known && room !== s.settings.room) return s;
+  for (const id of cardIds) {
+    const card = s.cards[id];
+    if (card) s = keepCard(s, { ...card, reply: { id: replyId, at } });
+  }
+  s = { ...s, ackNotice: null, replyNotice: { cardIds: [...cardIds], replyId, until: at + REPLY_NOTICE_MS } };
+  effects.push({ type: 'SPEAK', text: replySpeakText(replyId) });
+  return s;
+}
+
+/**
+ * 답장 띠에 쓸 글자와 답장 ID. 띠가 없거나 시간이 지났으면 null.
+ * @param {object} s 상태.
+ * @param {number} now
+ * @returns {{id:string, text:string}|null}
+ */
+export function replyNoticeView(s, now) {
+  try {
+    const notice = s?.replyNotice;
+    if (!notice || !(now < notice.until) || !replyById(notice.replyId)) return null;
+    const texts = [...new Set(notice.cardIds.map((id) => {
+      const card = s.cards?.[id];
+      // 내용이 정해진 카드(일반 요청·긴급)만 요청 문장을 함께 적는다. 확인 필요·긴급 가능성은 문장이 정해지지 않았다.
+      return card && card.commandId ? String(card.text || '').trim() : '';
+    }).filter(Boolean))];
+    return { id: notice.replyId, text: replyNoticeText(notice.replyId, texts.length === 1 ? texts[0] : '') };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * "간호사가 확인했어요" 띠에 쓸 글자: 어떤 요청을 확인했는지 함께 알린다
+ * (다른 긴급 카드가 아직 확인을 기다리는 중일 때 그 카드가 확인된 것처럼 읽히지 않게).
+ * 확인된 카드를 이 창이 모르면(환자 창을 새로 연 뒤의 확인) 요청 이름 없이 알린다.
+ * @param {object} s 상태.
+ * @returns {string}
+ */
+export function ackNoticeText(s) {
+  try {
+    const ids = Array.isArray(s?.ackNotice?.cardIds) ? s.ackNotice.cardIds : [];
+    const texts = [...new Set(ids.map((id) => String(s.cards?.[id]?.text || '').trim()).filter(Boolean))];
+    if (texts.length === 1) return WARD_TEXT.ackedOne(texts[0]);
+    if (texts.length > 1) return WARD_TEXT.ackedMany(texts.length);
+    return WARD_TEXT.acked;
+  } catch {
+    return WARD_TEXT.acked;
+  }
+}
+
 /** 지금 흐름을 모두 멈추고 이전 녹화 결과를 무효로 한다 (연습 모드 결과 주입·명령 목록 바꿈). */
 function resetFlow(s) {
   return { ...s, run: s.run + 1, phase: 'idle', recording: null, analysis: null, confirm: null, scan: null };
@@ -717,6 +784,7 @@ function setIndex(s, index, lipBlockRaw) {
  * @param {{type:string, at:number, [key:string]: any}} event
  *   PRESS{repeat?} · SELECT_ITEM{scanToken, itemKey} · TICK · RECORDING_DONE{run} · RECORD_FAILED{run, message} · RESULT{run, results}
  *   · ANALYSIS_ERROR{run, message, reason?} · SIMULATE{results} · NURSE_ACK{cardIds, room?} · SETTINGS{settings}
+ *   · NURSE_REPLY{cardIds, room?, replyId} (간호사 답장: 확인 + 답장 띠)
  *   · SET_INDEX{index, lipBlock?} (명령 목록 바꿈·내 목록 불러오기 결과)
  * @returns {{state: object, effects: Array<object>}} 바뀐 것이 없으면 state는 같은 객체다.
  */
@@ -769,6 +837,9 @@ export function stepWard(state, event) {
         break;
       case 'NURSE_ACK':
         s = handleAck(s, at, Array.isArray(event.cardIds) ? event.cardIds.map(String) : [], event.room);
+        break;
+      case 'NURSE_REPLY':
+        s = handleReply(s, at, Array.isArray(event.cardIds) ? event.cardIds.map(String) : [], event.room, event.replyId, effects);
         break;
       case 'SETTINGS':
         if (event.settings?.inputMode && event.settings.inputMode !== s.settings.inputMode) {
@@ -876,14 +947,18 @@ function lipBlockedView(view, lipBlock) {
  * @param {number} now 현재 시각(ms).
  * @returns {{phase:string, tone:string, label:string|null, headline:string, sub:string|null, status:string|null,
  *   items:Array<{label:string, highlighted:boolean, emergency:boolean}>|null, reason:string|null,
- *   candidates:Array|null, alarm:object|null, acked:boolean, flash:boolean}}
+ *   candidates:Array|null, alarm:object|null, acked:boolean, ackedText:string|null, flash:boolean,
+ *   reply:{id:string, text:string}|null}}
+ *   reply는 간호사 답장 띠(없으면 null)다.
  */
 export function wardView(s, now) {
   const t = Number.isFinite(now) ? now : 0;
+  const acked = !!(s.ackNotice && t < s.ackNotice.until);
   const view = {
     phase: s.phase, tone: 'neutral', label: null, headline: WARD_TEXT.welcome, sub: null, status: null,
     items: null, reason: null, candidates: null, alarm: latestOpenAlarm(s),
-    acked: !!(s.ackNotice && t < s.ackNotice.until), flash: s.phase === 'recording',
+    acked, ackedText: acked ? ackNoticeText(s) : null, flash: s.phase === 'recording',
+    reply: replyNoticeView(s, t),
   };
   try {
     const cmd = (id) => commandById(s.index, id);
@@ -937,7 +1012,8 @@ export function wardView(s, now) {
       case 'cancelled':
         return { ...view, tone: 'neutral', headline: WARD_TEXT.cancelled, sub: WARD_TEXT.cancelledSub };
       case 'no_speech':
-        return { ...view, tone: 'warning', headline: WARD_TEXT.noSpeech, sub: sc.nurse ? WARD_TEXT.noSpeechNurse : null };
+        // 다시 누르면 되는 안내는 흰 카드('retry')로 보인다. 간호사실에 확인을 요청했을 때만 노란 주의 카드다.
+        return { ...view, tone: sc.nurse ? 'warning' : 'retry', headline: WARD_TEXT.noSpeech, sub: sc.nurse ? WARD_TEXT.noSpeechNurse : null };
       case 'cancel_request':
         return { ...view, tone: 'neutral', headline: WARD_TEXT.cancelRequest, sub: sc.ok ? WARD_TEXT.cancelRequestSent : WARD_TEXT.cancelRequestNone };
       case 'scan_timeout':
@@ -947,7 +1023,7 @@ export function wardView(s, now) {
       case 'lip_blocked':
         return lipBlockedView(view, s.lipBlock || { reason: 'error', message: '' });
       case 'error':
-        return { ...view, tone: 'warning', headline: WARD_TEXT.errorHeadline, sub: sc.message || null };
+        return { ...view, tone: 'retry', headline: WARD_TEXT.errorHeadline, sub: sc.message || null };
       default:
         if (s.lipBlock) return lipBlockedView(view, s.lipBlock);
         return { ...view, headline: WARD_TEXT.welcome, sub: WARD_TEXT.welcomeSub(s.settings.recordSeconds) };

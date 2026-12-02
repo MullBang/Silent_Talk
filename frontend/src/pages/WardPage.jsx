@@ -11,20 +11,21 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { getWardList, wardProfileApi } from '../api/client';
+import { apiClient, getWardList, wardProfileApi } from '../api/client';
 import useRecorder from '../hooks/useRecorder';
 import { blurAfterPointerClick } from '../record/pointerFocus';
 import COMMANDS from '../ward/commands.json';
 import PracticePanel from '../ward/PracticePanel';
 import PhrasePanel from '../ward/PhrasePanel';
 import RoomPanel from '../ward/RoomPanel';
-import { AlertIcon, CheckIcon } from '../ward/WardIcons';
+import { AlertIcon, CheckIcon, RetryIcon } from '../ward/WardIcons';
 import WardSettingsPanel from '../ward/WardSettingsPanel';
 import { PATIENT_MODE_EVENT } from '../ward/WardShell';
 import { ROOM_HEARTBEAT_MS, openWardChannel } from '../ward/wardChannel';
+import { probeRelay, readRelayCode, relayInfoBase, relayNotice, relayUrl } from '../ward/wardRelay';
 import { buildCommandIndex, emptyListIndex } from '../ward/wardCommands';
 import { enrollHash, enrollStatusLine, parseProfileInfo } from '../ward/wardEnroll';
-import { keyIsSwitch, pointerIsSwitch } from '../ward/wardInput';
+import { keyIsSwitch, pointerIsSwitch, pointerPressMoment } from '../ward/wardInput';
 import {
   LISTS_TEXT, listBannerText, listLoadErrorMessage, listLoadOutcome, resultsFromOtherListVersion,
 } from '../ward/wardLists';
@@ -107,6 +108,8 @@ export default function WardPage() {
   const [voice, setVoice] = useState(null);
   const [practiceCommand, setPracticeCommand] = useState('W05');
   const [channelOk, setChannelOk] = useState(true);
+  // 다른 기기의 간호사 화면과 통하는 중계 연결 (중계 서버가 없으면 null: 지금처럼 같은 브라우저의 창끼리만 통한다).
+  const [relayStatus, setRelayStatus] = useState(null);
   const [enrollState, setEnrollState] = useState({ key: '', info: null, loadError: false });
   // 내 목록 상태 (기본 목록이면 null): {listId, state:'loading'|'ready'|'error', title, count, message}
   const [listStatus, setListStatus] = useState(null);
@@ -117,6 +120,8 @@ export default function WardPage() {
   const channelRef = useRef(null);
   const mountedRef = useRef(true);
   const scanListRef = useRef(null); // 스위치 모드에서 강조된 항목을 화면 안으로 스크롤할 때 쓴다
+  const actionsRef = useRef(null); // 연습 모드에서 조작 버튼 줄이 아래에 붙은 연습 도구에 가리지 않게 스크롤할 때 쓴다
+  const practiceDockRef = useRef(null);
   const activeRunRef = useRef(0);
   // 녹화기가 지금 찍고 있는(결과를 아직 넘기지 않은) 녹화의 실행 번호. 녹화를 실제로 시작할 때 정하고 결과에서 지운다.
   // 결과가 올 때의 activeRunRef가 아니라 이 값으로 판단해야, 멈춘 옛 녹화가 새 실행의 결과로 올라가지 않는다.
@@ -244,12 +249,32 @@ export default function WardPage() {
   useEffect(() => {
     const ch = openWardChannel((msg) => {
       if (msg.type === 'CARD_ACK') dispatch({ type: 'NURSE_ACK', cardIds: msg.cardIds, room: msg.room });
+      else if (msg.type === 'CARD_REPLY') dispatch({ type: 'NURSE_REPLY', cardIds: msg.cardIds, room: msg.room, replyId: msg.replyId });
       else if (msg.type === 'SWITCH_PRESS') dispatch({ type: 'PRESS', repeat: msg.repeat === true });
       else if (msg.type === 'HELLO') resendAll();
     }, { from: 'ward' });
     channelRef.current = ch;
     setChannelOk(ch.available);
     resendAll();
+    // 중계 서버가 있으면 두 번째 통로를 붙인다. 연결될 때마다 병실 상태와 확인 전 카드를 다시 보낸다.
+    let relayAlive = true;
+    probeRelay(undefined, relayInfoBase(apiClient.defaults.baseURL)).then((info) => {
+      if (!relayAlive || !info) return;
+      const url = relayUrl(info, window.location, 'ward', readRelayCode(window.location));
+      if (!url) return;
+      const relay = ch.attachRelay({
+        url,
+        onStatus: (status, event) => {
+          if (!relayAlive) return;
+          setRelayStatus(status);
+          if (event === 'open') {
+            setChannelOk(true);
+            resendAll();
+          }
+        },
+      });
+      if (relay) setRelayStatus(relay.status());
+    });
     // 간호사 창이 이 창의 병실 줄을 오래 남기지 않도록: 주기적으로 알리고, 닫히거나 새로 고침될 때 지우라고 알린다.
     const postRoom = () => {
       const s = machineRef.current;
@@ -265,6 +290,7 @@ export default function WardPage() {
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('pageshow', onPageShow);
       // 해시 이동(등록 화면 등)으로 이 화면이 내려갈 때는 pagehide가 없으므로 여기서도 병실 줄을 지우라고 알린다.
+      relayAlive = false;
       ch.post('ROOM_CLOSED', { windowId: machineRef.current.sessionKey });
       ch.close();
       channelRef.current = null;
@@ -297,16 +323,36 @@ export default function WardPage() {
       unlockAudio();
       dispatch({ type: 'PRESS', repeat: e.repeat === true });
     };
-    const onPointer = (e) => {
-      if (showSettingsRef.current || machineRef.current.settings.inputMode === 'direct' || !pointerIsSwitch(e)) return;
+    const pointerBlocked = () => showSettingsRef.current || machineRef.current.settings.inputMode === 'direct';
+    const pressByPointer = () => {
       unlockAudio();
       dispatch({ type: 'PRESS' });
     };
+    // 손가락 누름은 뗄 때 센다: 화면을 밀어 넘기면 브라우저가 누름을 취소(pointercancel)하므로 스위치로 세지 않는다.
+    // 페이지 스크롤바를 누른 것도 스위치가 아니다(pointerIsSwitch).
+    const touchDown = new Set();
+    const onPointer = (e) => {
+      if (pointerBlocked() || !pointerIsSwitch(e)) return;
+      if (pointerPressMoment(e) === 'up') {
+        touchDown.add(e.pointerId);
+        return;
+      }
+      pressByPointer();
+    };
+    const onPointerUp = (e) => {
+      if (!touchDown.delete(e.pointerId) || pointerBlocked()) return;
+      pressByPointer();
+    };
+    const onPointerCancel = (e) => { touchDown.delete(e.pointerId); };
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
     return () => {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
     };
   }, [dispatch, unlockAudio]);
 
@@ -496,6 +542,7 @@ export default function WardPage() {
   }, [dispatch, practiceCommand]);
 
   const view = wardView(machine, now);
+  const relayNote = relayNotice(relayStatus, 'ward');
   const tone = TONE_STYLES[view.tone] || TONE_STYLES.neutral;
   const emergencyTone = view.tone === 'emergency' || view.tone === 'possible';
   const settings = machine.settings;
@@ -545,6 +592,40 @@ export default function WardPage() {
       /* 스크롤하지 못해도 강조는 바뀌어 있다 */
     }
   }, [scanHighlight]);
+
+  // 연습 모드: 화면 아래에 붙은 연습 도구의 높이만큼 스크롤 여백을 두어, scrollIntoView가 그 위까지만 맞추게 한다.
+  useEffect(() => {
+    const dock = practiceDockRef.current;
+    const root = globalThis.document?.documentElement;
+    if (!practice || !dock || !root) return undefined;
+    const apply = () => {
+      try {
+        const sticky = globalThis.getComputedStyle?.(dock)?.position === 'sticky';
+        root.style.scrollPaddingBottom = sticky ? `${Math.ceil(dock.getBoundingClientRect().height)}px` : '';
+      } catch {
+        /* 여백을 못 정해도 화면은 그대로 쓴다 */
+      }
+    };
+    apply();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(apply) : null;
+    observer?.observe(dock);
+    window.addEventListener('resize', apply);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', apply);
+      root.style.scrollPaddingBottom = '';
+    };
+  }, [practice]);
+
+  // 연습 모드: 단계나 결과가 바뀌면 조작 버튼 줄(선택·취소 버튼)이 연습 도구에 가리지 않게 보이는 데까지만 스크롤한다.
+  useEffect(() => {
+    if (!practice) return;
+    try {
+      actionsRef.current?.scrollIntoView?.({ block: 'nearest' });
+    } catch {
+      /* 스크롤하지 못해도 연습 도구를 접으면 보인다 */
+    }
+  }, [practice, machine.phase, view.headline]);
 
   // 크게 보기와 어두운 화면을 공통 머리띠에도 알린다 (크게 보기에서는 머리띠를 숨긴다).
   useEffect(() => {
@@ -650,12 +731,23 @@ export default function WardPage() {
       )}
       {view.acked && (
         <div role="status" className="patient-alert" style={{ background: WARD_COLORS.okBg, color: WARD_COLORS.okInk }}>
-          <CheckIcon /> {WARD_TEXT.acked}
+          <CheckIcon /> {view.ackedText || WARD_TEXT.acked}
+        </div>
+      )}
+      {view.reply && (
+        <div role="status" aria-live="polite" data-nurse-reply={view.reply.id} className="patient-alert patient-reply"
+          style={{ background: WARD_COLORS.infoBg, color: WARD_COLORS.infoInk }}>
+          <CheckIcon /> {view.reply.text}
         </div>
       )}
       {!channelOk && (
         <p role="alert" className="patient-band patient-band-warn">
           <AlertIcon /> 이 브라우저는 간호사 화면과 연결할 수 없습니다 (BroadcastChannel 없음). 다른 최신 브라우저로 열어 주세요.
+        </p>
+      )}
+      {relayNote?.warn && (
+        <p role="alert" data-relay={relayStatus?.state} className="patient-band patient-band-warn">
+          <AlertIcon /> {relayNote.text}
         </p>
       )}
       {banner && (
@@ -730,6 +822,11 @@ export default function WardPage() {
               <AlertIcon /> {view.label}
             </p>
           )}
+          {view.tone === 'retry' && (
+            <p className="patient-result-label is-retry" data-retry-label>
+              <RetryIcon /> 다시 시도
+            </p>
+          )}
           {view.reason && <p className="patient-reason">{view.reason}</p>}
           <p className={`patient-headline${compactHeadline ? ' is-compact' : ''}`}>
             {displayedHeadline}
@@ -763,7 +860,7 @@ export default function WardPage() {
               <span aria-hidden="true">!</span> 카메라: {advice.text}
             </p>
           )}
-          <div className="patient-actions">
+          <div className="patient-actions" ref={actionsRef}>
             {/* 화면 버튼은 단계(intent)를 붙여 보낸다: 그사이 단계가 바뀌었으면 상태도가 무시한다(예: 카운트다운이 막 끝난 뒤의 전송 취소). */}
             <span className="patient-action-buttons" data-no-switch onClick={blurAfterPointerClick}>
               {machine.phase === 'idle' && <button type="button" className="patient-primary" onClick={() => press('start')} disabled={camStatus !== 'ready' || !!machine.lipBlock}>{welcome ? '녹화 시작' : '새 요청 시작'} <span aria-hidden="true">→</span></button>}
@@ -790,7 +887,10 @@ export default function WardPage() {
 
       <div className="patient-secondary-content">
         <RoomPanel room={machine.room} />
-        {practice && (
+      </div>
+      {/* 연습 도구는 화면 아래에 붙여 둔다: 버튼을 누른 결과(위쪽 결과 칸)를 스크롤 없이 바로 볼 수 있게. */}
+      {practice && (
+        <div className="patient-practice-dock" ref={practiceDockRef}>
           <PracticePanel
             commands={INDEX.list}
             commandId={practiceCommand}
@@ -798,8 +898,8 @@ export default function WardPage() {
             onInject={inject}
             onPress={() => { unlockAudio(); dispatch({ type: 'PRESS' }); }}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       {showSettings && (
         <WardSettingsPanel

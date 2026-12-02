@@ -4,9 +4,14 @@
 // 저장: Chrome/Edge는 File System Access API(폴더 선택). 쓸 수 없으면 클립을 화면에 모아 두었다가 zip 하나로 내려받는다.
 // 조원이 각자 PC에서 찍는 단독 실행판(capture.html → 웹캠촬영.html)도 이 화면을 쓴다(onBack 없음: 뒤로 가기·다음 사람 버튼을 숨김).
 // 파일명: {가명ID}_{조건}_{문장ID}_{회차}.{webm|mp4} + 같은 이름의 .json(실제 해상도·fps·프레임 시각 로그).
+// 틀과 색은 병실 화면과 같다 (ToolShell, toolStyles). 넓은 화면에서는 카메라와 문장 칸을 나란히 둔다.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ErrorModal from '../components/ErrorModal';
+import ToolShell from '../components/ToolShell';
+import {
+  BTN_PRIMARY, BTN_SECONDARY, BTN_STOP, CARD, INPUT, NOTE, NOTE_OK, NOTE_WARN, PAGE_LEAD, PAGE_TITLE,
+} from '../components/toolStyles';
 import useRecorder from '../hooks/useRecorder';
 import PROMPTS from '../capture/prompts.json';
 import WARD_PROMPTS from '../capture/ward_prompts.json';
@@ -40,7 +45,7 @@ function itemHint(item, ward) {
   return WARD_KIND_HINT[item.kind] || null;
 }
 
-export default function CapturePage({ onBack }) {
+export default function CapturePage({ onBack, onHome }) {
   const [participant, setParticipant] = useState('');
   const [sessionId, setSessionId] = useState(SESSIONS[0].id);
   const [dirHandle, setDirHandle] = useState(null);
@@ -279,182 +284,190 @@ export default function CapturePage({ onBack }) {
   const idle = status !== 'recording' && !saving;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      <header className="mb-3 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-gray-900">🎥 웹캠 촬영 (모델 없음)</h1>
-        {onBack && (
-          <button type="button" onClick={() => { close(); onBack(); }} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50">
-            ← 업로드 모드
-          </button>
-        )}
-      </header>
-      <p className="mb-3 text-xs text-amber-600">
-        {rule.manualStop
-          ? `영상만 녹화합니다(음성 트랙 없음). 정면, 50~70cm, 고정 조명. 한 클립은 최대 ${rule.maxSeconds}초이며 스페이스바로 시작·정지합니다.`
-          : `영상만 녹화합니다(음성 트랙 없음). 정면, 50~70cm, 고정 조명. 스페이스바로 시작하면 ${rule.maxSeconds}초 뒤 저절로 멈춥니다(중간에 멈출 수 없음). 녹화가 시작되면 바로 말합니다.`}
-      </p>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-        <label className="flex items-center gap-2">
-          가명 ID
-          <input value={participant} onChange={(e) => setParticipant(e.target.value.toUpperCase())} placeholder="예: P01"
-            className="w-24 rounded border border-gray-300 px-2 py-1" disabled={status === 'recording'} />
-        </label>
-        <label className="flex items-center gap-2">
-          촬영 묶음
-          <select value={sessionId} onChange={(e) => setSessionId(e.target.value)} disabled={sessionLocked}
-            className="rounded border border-gray-300 px-2 py-1" title="첫 클립을 찍은 뒤에는 바꿀 수 없습니다">
-            {ALL_SESSIONS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-          </select>
-        </label>
-        {HAS_FOLDER_API && (
-          <button type="button" onClick={pickFolder} disabled={!idle}
-            className="rounded border border-gray-300 px-2 py-1 hover:bg-gray-50 disabled:opacity-40">
-            {dirHandle ? `저장 폴더: ${dirHandle.name}` : '저장 폴더 선택'}
-          </button>
-        )}
-        {status === 'idle' || status === 'error' ? (
-          <button type="button" onClick={open} disabled={!participant} className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-40">카메라 열기</button>
-        ) : (
-          <button type="button" onClick={close} className="rounded border border-gray-300 px-3 py-1 hover:bg-gray-50">카메라 닫기</button>
-        )}
-        {settings && <span className="text-xs text-gray-500">{settings.width}×{settings.height} @ {settings.frameRate}fps · {settings.label}</span>}
-      </div>
-      {folderSession && (
-        <p className="mb-3 text-xs text-gray-600">
-          이 폴더에 '{findSession(folderSession.session).label}' 클립 기록 {folderSession.clips}개가 있어 촬영 묶음을 고정했습니다. 같은 가명 ID로 이어 찍으면 같은 이름의 클립은 덮어씁니다.
-        </p>
-      )}
-      {preexisting.saved > 0 && (
-        <p className="mb-2 text-xs text-amber-700">
-          폴더를 고를 때 가명 ID '{safeName(participant)}'로 저장된 클립이 이미 {preexisting.saved}개 있었습니다. 같은 사람이 이어 찍을 때만 계속하세요. 새 사람이면 다른 가명 ID를 입력하세요.
-        </p>
-      )}
-      {needId && (
-        <p className="mb-2 text-xs text-amber-700">가명 ID를 먼저 입력하세요. 입력하기 전에는 녹화되지 않습니다.</p>
-      )}
-      {needFolder && (
-        <p className="mb-2 text-xs text-amber-700">저장 폴더를 먼저 고르세요. 폴더를 고르기 전에는 녹화되지 않습니다.</p>
-      )}
-      {memoryMode && (
-        <div className="mb-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          <p>
-            이 브라우저에서는 폴더에 바로 저장할 수 없어, 찍은 클립을 이 화면에 모아 둡니다. 20클립마다, 그리고 다 찍은 뒤
-            아래 버튼으로 zip 파일 하나를 내려받으세요. 내려받기 전에 창을 닫거나 새로고침하면 그 사이 클립이 사라집니다.
-            가장 마지막에 받은 zip 하나만 보내면 됩니다.
-          </p>
-          <button type="button" onClick={downloadZip} disabled={memCount === 0 || !idle}
-            className="mt-2 rounded bg-amber-600 px-3 py-1.5 text-white disabled:opacity-40">
-            찍은 클립 {memCount}개 내려받기 (zip){unsavedMemory ? ' · 아직 안 받은 클립 있음' : ''}
-          </button>
-        </div>
-      )}
-      {canResume && (
-        <button type="button" onClick={() => setIndex(resume.index)}
-          className="mb-3 rounded border border-blue-300 bg-blue-50 px-3 py-1.5 text-sm text-blue-800 hover:bg-blue-100">
-          {resume.index >= plan.length
-            ? `이 가명 ID의 클립 ${resume.saved}개가 모두 저장돼 있습니다 (끝으로 이동)`
-            : `이어 찍기: ${resume.index + 1}번부터 (이 가명 ID로 저장된 클립 ${resume.saved}개)`}
+    <ToolShell
+      current={onBack || onHome ? '파일럿 촬영' : '웹캠 촬영'}
+      wide
+      onHome={onHome ? () => { close(); onHome(); } : undefined}
+      actions={onBack && (
+        <button type="button" onClick={() => { close(); onBack(); }} aria-label="업로드 화면으로 돌아가기">
+          영상 파일 분석
         </button>
       )}
+    >
+      <header className="mb-5">
+        <h1 className={PAGE_TITLE}>웹캠 촬영 (모델 없음)</h1>
+        <p className={PAGE_LEAD}>
+          {rule.manualStop
+            ? `영상만 녹화합니다(음성 트랙 없음). 정면, 50~70cm, 고정 조명. 한 클립은 최대 ${rule.maxSeconds}초이며 스페이스바로 시작·정지합니다.`
+            : `영상만 녹화합니다(음성 트랙 없음). 정면, 50~70cm, 고정 조명. 스페이스바로 시작하면 ${rule.maxSeconds}초 뒤 저절로 멈춥니다(중간에 멈출 수 없음). 녹화가 시작되면 바로 말합니다.`}
+        </p>
+      </header>
 
-      <div className="relative mb-3 overflow-hidden rounded-lg bg-black">
-        <video ref={videoRef} className="w-full" style={{ transform: 'scaleX(-1)' }} playsInline muted />
-        {recording && rule.manualStop && (
-          <div className="absolute left-3 top-3 rounded bg-red-600 px-2 py-0.5 text-sm text-white">● REC {remaining.toFixed(1)}s</div>
+      {/* 촬영 준비: 가명 ID · 촬영 묶음 · 저장 폴더 · 카메라 */}
+      <section className={`${CARD} mb-5 flex flex-col gap-3`} aria-label="촬영 준비">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 text-[15px] text-ward-ink">
+          <label className="flex items-center gap-2 font-bold">
+            가명 ID
+            <input value={participant} onChange={(e) => setParticipant(e.target.value.toUpperCase())} placeholder="예: P01"
+              className={`w-28 font-normal ${INPUT}`} disabled={status === 'recording'} />
+          </label>
+          <label className="flex min-w-0 items-center gap-2 font-bold">
+            촬영 묶음
+            <select value={sessionId} onChange={(e) => setSessionId(e.target.value)} disabled={sessionLocked}
+              className={`min-w-0 max-w-full font-normal ${INPUT}`} title="첫 클립을 찍은 뒤에는 바꿀 수 없습니다">
+              {ALL_SESSIONS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+            </select>
+          </label>
+          {HAS_FOLDER_API && (
+            <button type="button" onClick={pickFolder} disabled={!idle} className={BTN_SECONDARY}>
+              {dirHandle ? `저장 폴더: ${dirHandle.name}` : '저장 폴더 선택'}
+            </button>
+          )}
+          {status === 'idle' || status === 'error' ? (
+            <button type="button" onClick={open} disabled={!participant} className={`${BTN_PRIMARY} !min-h-[42px] !px-4 !text-[14px]`}>카메라 열기</button>
+          ) : (
+            <button type="button" onClick={close} className={BTN_SECONDARY}>카메라 닫기</button>
+          )}
+          {settings && <span className="text-[13px] text-ward-muted">{settings.width}×{settings.height} @ {settings.frameRate}fps · {settings.label}</span>}
+        </div>
+        {folderSession && (
+          <p className={NOTE}>
+            이 폴더에 '{findSession(folderSession.session).label}' 클립 기록 {folderSession.clips}개가 있어 촬영 묶음을 고정했습니다. 같은 가명 ID로 이어 찍으면 같은 이름의 클립은 덮어씁니다.
+          </p>
         )}
-        {recording && !rule.manualStop && (
-          <div className="absolute left-3 top-3 rounded bg-red-600 px-3 py-1 text-white" aria-live="polite">
-            <span className="text-lg font-bold">● REC</span>{' '}
-            <span className="text-2xl font-bold tabular-nums">{Math.ceil(remaining)}초</span>{' '}
-            <span className="text-sm">남음 · 저절로 멈춥니다</span>
-          </div>
+        {preexisting.saved > 0 && (
+          <p className={NOTE_WARN}>
+            폴더를 고를 때 가명 ID '{safeName(participant)}'로 저장된 클립이 이미 {preexisting.saved}개 있었습니다. 같은 사람이 이어 찍을 때만 계속하세요. 새 사람이면 다른 가명 ID를 입력하세요.
+          </p>
         )}
-      </div>
-
-      {!done ? (
-        <div className="mb-3 rounded-lg border border-gray-200 bg-gray-50 p-4">
-          <div className="mb-1 flex items-center justify-between text-xs text-gray-500">
-            <span>{session.short} · {index + 1} / {plan.length} · {cond ? cond.label : '무발화'} · {item.sentenceId} · {item.rep}회차{currentSaved ? ' · 이미 저장됨(녹화하면 덮어씀)' : ''}</span>
-            <span>{kindLabel(item.kind, ward)}</span>
-          </div>
-          {item.posture === 'reclined' && (
-            <p className="mb-2 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-sm text-amber-900">
-              기댄 자세 클립입니다. 등받이에 기대어 앉고 노트북을 침상 테이블(낮은 받침) 위에 둔 채 찍습니다. 얼굴 전체와 입이 화면 안에 보이는지 먼저 확인하세요.
+        {needId && (
+          <p className={NOTE_WARN}>가명 ID를 먼저 입력하세요. 입력하기 전에는 녹화되지 않습니다.</p>
+        )}
+        {needFolder && (
+          <p className={NOTE_WARN}>저장 폴더를 먼저 고르세요. 폴더를 고르기 전에는 녹화되지 않습니다.</p>
+        )}
+        {memoryMode && (
+          <div className={NOTE_WARN}>
+            <p>
+              이 브라우저에서는 폴더에 바로 저장할 수 없어, 찍은 클립을 이 화면에 모아 둡니다. 20클립마다, 그리고 다 찍은 뒤
+              아래 버튼으로 zip 파일 하나를 내려받으세요. 내려받기 전에 창을 닫거나 새로고침하면 그 사이 클립이 사라집니다.
+              가장 마지막에 받은 zip 하나만 보내면 됩니다.
             </p>
-          )}
-          <p className="text-2xl font-semibold leading-relaxed text-gray-900">{item.text}</p>
-          {cond && <p className="mt-1 text-sm text-gray-600">{cond.hint}</p>}
-          {hint && <p className="mt-1 text-sm text-gray-600">{hint}</p>}
-          {item.kind === 'free' && (
-            <div className="mt-2">
-              <input value={spokenText} onChange={(e) => setSpokenText(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                disabled={status === 'recording'} placeholder="말할 문장을 먼저 적고 Enter (한글·띄어쓰기만)"
-                className="w-full rounded border border-gray-300 px-2 py-1.5 text-base" />
-              {spokenText.trim() !== '' && spokenProblem(spokenText) && (
-                <p className="mt-1 text-xs text-amber-700">{spokenProblem(spokenText)}</p>
-              )}
+            <button type="button" onClick={downloadZip} disabled={memCount === 0 || !idle} className={`mt-3 ${BTN_SECONDARY}`}>
+              찍은 클립 {memCount}개 내려받기 (zip){unsavedMemory ? ' · 아직 안 받은 클립 있음' : ''}
+            </button>
+          </div>
+        )}
+        {canResume && (
+          <button type="button" onClick={() => setIndex(resume.index)} className={`self-start ${BTN_SECONDARY} !border-ward-blue !text-ward-blue`}>
+            {resume.index >= plan.length
+              ? `이 가명 ID의 클립 ${resume.saved}개가 모두 저장돼 있습니다 (끝으로 이동)`
+              : `이어 찍기: ${resume.index + 1}번부터 (이 가명 ID로 저장된 클립 ${resume.saved}개)`}
+          </button>
+        )}
+      </section>
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(340px,1fr)]">
+        {/* 카메라 미리보기 */}
+        <section className={`${CARD} !p-4`} aria-label="카메라 미리보기">
+          <div className="relative min-h-[200px] overflow-hidden rounded-[14px] bg-[#111827]">
+            <video ref={videoRef} className="w-full" style={{ transform: 'scaleX(-1)' }} playsInline muted />
+            {recording && rule.manualStop && (
+              <div className="absolute left-3 top-3 rounded-full bg-[#991b1b] px-3 py-1.5 text-[14px] font-bold tabular-nums text-white">● REC {remaining.toFixed(1)}s</div>
+            )}
+            {recording && !rule.manualStop && (
+              <div className="absolute left-3 top-3 rounded-[10px] bg-[#991b1b] px-3 py-1.5 text-white" aria-live="polite">
+                <span className="text-lg font-bold">● REC</span>{' '}
+                <span className="text-2xl font-bold tabular-nums">{Math.ceil(remaining)}초</span>{' '}
+                <span className="text-sm">남음 · 저절로 멈춥니다</span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* 말할 문장과 녹화 */}
+        {!done ? (
+          <section className={`${CARD} flex flex-col gap-3`} aria-label="말할 문장">
+            <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 text-[13px] text-ward-muted">
+              <span>{session.short} · {index + 1} / {plan.length} · {cond ? cond.label : '무발화'} · {item.sentenceId} · {item.rep}회차{currentSaved ? ' · 이미 저장됨(녹화하면 덮어씀)' : ''}</span>
+              <span className="rounded-full border border-ward-line px-2.5 py-0.5 font-bold">{kindLabel(item.kind, ward)}</span>
             </div>
-          )}
-          <div className="mt-3 flex gap-2">
+            {item.posture === 'reclined' && (
+              <p className={NOTE_WARN}>
+                기댄 자세 클립입니다. 등받이에 기대어 앉고 노트북을 침상 테이블(낮은 받침) 위에 둔 채 찍습니다. 얼굴 전체와 입이 화면 안에 보이는지 먼저 확인하세요.
+              </p>
+            )}
+            <p className="text-[30px] font-extrabold leading-snug tracking-[-0.03em] text-ward-ink">{item.text}</p>
+            {cond && <p className="text-[15px] leading-relaxed text-ward-muted">{cond.hint}</p>}
+            {hint && <p className="text-[15px] leading-relaxed text-ward-muted">{hint}</p>}
+            {item.kind === 'free' && (
+              <div>
+                <input value={spokenText} onChange={(e) => setSpokenText(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                  disabled={status === 'recording'} placeholder="말할 문장을 먼저 적고 Enter (한글·띄어쓰기만)"
+                  className={`w-full ${INPUT} !text-[16px]`} />
+                {spokenText.trim() !== '' && spokenProblem(spokenText) && (
+                  <p className="mt-1.5 text-[13px] font-bold text-[#70410a]">{spokenProblem(spokenText)}</p>
+                )}
+              </div>
+            )}
             <button type="button" onClick={toggle}
               disabled={saving || (status === 'ready' && (blocked || coolingDown)) || (status !== 'ready' && status !== 'recording') || (recording && !rule.manualStop)}
-              className={`rounded px-4 py-2 text-white disabled:opacity-40 ${recording ? 'bg-red-600' : 'bg-green-600'}`}>
+              className={`mt-1 w-full ${recording ? BTN_STOP : BTN_PRIMARY}`}>
               {recording
                 ? (rule.manualStop ? '정지 (Space)' : `녹화 중 · ${Math.ceil(remaining)}초 뒤 저절로 멈춤`)
                 : (rule.manualStop ? '녹화 시작 (Space)' : `녹화 시작 (Space, ${rule.maxSeconds}초)`)}
             </button>
-            <button type="button" onClick={() => setIndex((i) => i + 1)} disabled={status === 'recording'}
-              className="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-40">건너뛰기</button>
-            <button type="button" onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={status === 'recording' || index === 0}
-              className="rounded border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-40">이전 (다시 찍기)</button>
-          </div>
-        </div>
-      ) : (
-        <div className="mb-3 rounded-lg bg-green-50 p-4 text-green-800">
-          <p>촬영이 끝났습니다. 이번에 저장한 클립 {saved.length}개.{memoryMode ? ' 위의 내려받기 버튼으로 zip을 꼭 받으세요.' : ''}</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" onClick={() => setIndex(plan.length - 1)} disabled={!idle}
-              className="rounded border border-green-300 bg-white px-3 py-1.5 text-sm text-green-800 hover:bg-green-100 disabled:opacity-40">
-              마지막 클립 다시 찍기
-            </button>
-            {onBack && (
-              <button type="button" onClick={startNextPerson} disabled={!idle}
-                className="rounded border border-green-300 bg-white px-3 py-1.5 text-sm text-green-800 hover:bg-green-100 disabled:opacity-40">
-                다음 사람 촬영 (같은 폴더·촬영 묶음, 가명 ID 새로 입력)
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setIndex((i) => i + 1)} disabled={status === 'recording'} className={BTN_SECONDARY}>건너뛰기</button>
+              <button type="button" onClick={() => setIndex((i) => Math.max(0, i - 1))} disabled={status === 'recording' || index === 0} className={BTN_SECONDARY}>이전 (다시 찍기)</button>
+            </div>
+          </section>
+        ) : (
+          <section className={`${CARD} flex flex-col gap-3`} aria-label="촬영 끝">
+            <p className={NOTE_OK}>촬영이 끝났습니다. 이번에 저장한 클립 {saved.length}개.{memoryMode ? ' 위의 내려받기 버튼으로 zip을 꼭 받으세요.' : ''}</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => setIndex(plan.length - 1)} disabled={!idle} className={BTN_SECONDARY}>
+                마지막 클립 다시 찍기
               </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="mb-3 flex items-center gap-2 text-xs text-gray-600">
-        <label className="flex items-center gap-1">
-          순번으로 가기
-          <input type="number" min={1} max={plan.length} value={jumpText} onChange={(e) => setJumpText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { jumpTo(); e.currentTarget.blur(); } }}
-            disabled={!idle} className="w-20 rounded border border-gray-300 px-2 py-0.5" />
-        </label>
-        <button type="button" onClick={jumpTo} disabled={!idle}
-          className="rounded border border-gray-300 px-2 py-0.5 hover:bg-gray-50 disabled:opacity-40">이동</button>
-        <span>(다시 찍을 클립의 순번, 1~{plan.length})</span>
+              {onBack && (
+                <button type="button" onClick={startNextPerson} disabled={!idle} className={BTN_SECONDARY}>
+                  다음 사람 촬영 (같은 폴더·촬영 묶음, 가명 ID 새로 입력)
+                </button>
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
-      {lastMeta && (
-        <p className="mb-2 text-xs text-gray-500">
-          마지막 저장: {lastMeta.file} · {(lastMeta.bytes / 1024).toFixed(0)}KB · 프레임 {lastMeta.frameCallbacks}개 · 추정 {lastMeta.estimatedFps ? lastMeta.estimatedFps.toFixed(1) : '?'}fps · 최대 간격 {lastMeta.maxGapMs ? lastMeta.maxGapMs.toFixed(0) : '?'}ms
-        </p>
-      )}
-      {warnings.map((w) => <p key={w} className="mb-2 text-sm font-medium text-amber-700">⚠ {w}</p>)}
-      {saved.length > 0 && (
-        <details className="text-xs text-gray-600">
-          <summary>저장 목록 ({saved.length})</summary>
-          <ul className="mt-1 max-h-40 overflow-auto">{saved.map((s, k) => <li key={`${s.file}-${k}`}>{s.file} · {(s.bytes / 1024).toFixed(0)}KB</li>)}</ul>
-        </details>
-      )}
+      {/* 순번 이동 · 저장 기록 */}
+      <section className="mt-5 flex flex-col gap-2 px-1 text-[14px] text-ward-muted" aria-label="순번과 저장 기록">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2">
+            순번으로 가기
+            <input type="number" min={1} max={plan.length} value={jumpText} onChange={(e) => setJumpText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { jumpTo(); e.currentTarget.blur(); } }}
+              disabled={!idle} className={`w-24 ${INPUT} !min-h-[38px]`} />
+          </label>
+          <button type="button" onClick={jumpTo} disabled={!idle} className={`${BTN_SECONDARY} !min-h-[38px]`}>이동</button>
+          <span>(다시 찍을 클립의 순번, 1~{plan.length})</span>
+        </div>
+
+        {lastMeta && (
+          <p className="text-[13px]">
+            마지막 저장: {lastMeta.file} · {(lastMeta.bytes / 1024).toFixed(0)}KB · 프레임 {lastMeta.frameCallbacks}개 · 추정 {lastMeta.estimatedFps ? lastMeta.estimatedFps.toFixed(1) : '?'}fps · 최대 간격 {lastMeta.maxGapMs ? lastMeta.maxGapMs.toFixed(0) : '?'}ms
+          </p>
+        )}
+        {warnings.map((w) => <p key={w} className={NOTE_WARN}>{w}</p>)}
+        {saved.length > 0 && (
+          <details className="text-[13px]">
+            <summary className="cursor-pointer font-bold text-ward-ink">저장 목록 ({saved.length})</summary>
+            <ul className="mt-1 max-h-40 overflow-auto">{saved.map((s, k) => <li key={`${s.file}-${k}`}>{s.file} · {(s.bytes / 1024).toFixed(0)}KB</li>)}</ul>
+          </details>
+        )}
+      </section>
 
       {modal && <ErrorModal type={modal.type} message={modal.message} onClose={() => setModal(null)} />}
-    </div>
+    </ToolShell>
   );
 }

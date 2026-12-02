@@ -34,6 +34,8 @@ export const TONE_STYLES = Object.freeze({
   emergency: Object.freeze({ background: WARD_COLORS.emergencyBg, color: WARD_COLORS.emergencyInk }),
   possible: Object.freeze({ background: WARD_COLORS.possibleBg, color: WARD_COLORS.possibleInk }),
   warning: Object.freeze({ background: WARD_COLORS.warnBg, color: WARD_COLORS.warnInk }),
+  // 다시 시도 안내: 알림이 나가지 않았으므로 노랑(주의·긴급 가능성)을 쓰지 않고 기본 카드에 '다시 시도' 꼬리표만 붙인다.
+  retry: Object.freeze({ background: WARD_COLORS.paper, color: WARD_COLORS.ink }),
   scan: Object.freeze({ background: WARD_COLORS.paper, color: WARD_COLORS.ink }),
 });
 

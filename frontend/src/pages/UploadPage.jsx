@@ -1,6 +1,6 @@
 // UploadPage.jsx — SCR-01 영상 업로드 화면.
 // 상태 흐름(8.1.3): IDLE → FILE_SELECTED → UPLOADING → INFERRING → DONE/TIMEOUT/ERROR
-// Tailwind CSS만 사용.
+// Tailwind CSS만 사용. 틀과 색은 병실 화면과 같다 (ToolShell, toolStyles).
 
 import React, { useCallback, useState } from 'react';
 
@@ -10,7 +10,12 @@ import DropZone from '../components/DropZone';
 import ErrorModal from '../components/ErrorModal';
 import ProgressBar from '../components/ProgressBar';
 import ResultPoller from '../components/ResultPoller';
+import ToolShell from '../components/ToolShell';
+import { BTN_PRIMARY, BTN_SECONDARY, CARD, NOTE_WARN, PAGE_LEAD, PAGE_TITLE } from '../components/toolStyles';
 import { isWebmFileName } from '../record/recordFlow';
+
+/** 글 속 링크처럼 보이는 버튼. */
+const LINK = 'font-bold text-ward-blue underline underline-offset-[3px] hover:text-ward-blueDark disabled:cursor-not-allowed disabled:opacity-45';
 
 /**
  * 업로드 페이지 (SCR-01).
@@ -22,9 +27,10 @@ import { isWebmFileName } from '../record/recordFlow';
  * @param {() => void} [props.onWebcam] 웹캠 실시간 모드로 전환.
  * @param {() => void} [props.onCapture] 파일럿 촬영 화면으로 전환.
  * @param {() => void} [props.onRecord] 녹화→분석 화면으로 전환 (6단계).
+ * @param {() => void} [props.onHome] 첫 화면으로 돌아가기.
  * @returns {JSX.Element}
  */
-export default function UploadPage({ onComplete, onWebcam, onCapture, onRecord }) {
+export default function UploadPage({ onComplete, onWebcam, onCapture, onRecord, onHome }) {
   const [phase, setPhase] = useState('IDLE');
   const [file, setFile] = useState(null);
   const [agreed, setAgreed] = useState(false);
@@ -90,101 +96,97 @@ export default function UploadPage({ onComplete, onWebcam, onCapture, onRecord }
   }, []);
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      {/* 헤더 */}
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-gray-900">🎤 립리딩 텍스트 변환</h1>
-        <div className="flex flex-wrap justify-end gap-2">
-          {onRecord && (
-            <button
-              type="button"
-              onClick={onRecord}
-              aria-label="녹화해서 분석 화면으로 전환"
-              className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-blue-700"
-            >
-              녹화해서 분석 →
-            </button>
-          )}
-          {onCapture && (
-            <button
-              type="button"
-              onClick={onCapture}
-              aria-label="파일럿 촬영 화면으로 전환"
-              className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 transition hover:bg-gray-50"
-            >
-              파일럿 촬영 →
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onWebcam}
-            aria-label="웹캠 모드로 전환"
-            className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 transition hover:bg-gray-50"
-          >
-            웹캠 모드로 전환 →
-          </button>
-        </div>
+    <ToolShell
+      current="영상 파일 분석"
+      onHome={onHome}
+      homeDisabled={busy}
+      actions={onRecord && (
+        <button type="button" onClick={onRecord} disabled={busy} aria-label="녹화해서 분석 화면으로 전환">
+          녹화해서 분석 →
+        </button>
+      )}
+    >
+      <header className="mb-5">
+        <h1 className={PAGE_TITLE}>영상 파일 분석</h1>
+        <p className={PAGE_LEAD}>저장된 영상을 올리면 입 모양을 읽어 글로 바꿉니다.</p>
       </header>
 
-      {/* 개인정보 안내 (항상 표시) */}
-      <p className="mb-6 rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-500">
-        ℹ 업로드된 영상은 분석 완료 후 즉시 삭제됩니다.
-      </p>
+      <section className={CARD} aria-label="영상 올리기">
+        {/* 드롭존 */}
+        <DropZone file={file} onFileSelect={handleFileSelect} disabled={busy} />
 
-      {/* 드롭존 */}
-      <DropZone file={file} onFileSelect={handleFileSelect} disabled={busy} />
+        {/* 개인정보 안내 (항상 표시) */}
+        <p className="mt-3 text-[13px] text-ward-muted">업로드된 영상은 분석 완료 후 즉시 삭제됩니다.</p>
 
-      {/* 진행 상태 */}
-      {showProgress && (
-        <div className="mt-6">
-          <ProgressBar
-            status={phase}
-            progress={phase === 'UPLOADING' ? uploadPct : inferPct}
+        {/* 진행 상태 */}
+        {showProgress && (
+          <div className="mt-5">
+            <ProgressBar
+              status={phase}
+              progress={phase === 'UPLOADING' ? uploadPct : inferPct}
+            />
+          </div>
+        )}
+
+        {/* 타임아웃/에러 재시도 안내 */}
+        {(phase === 'TIMEOUT' || phase === 'ERROR') && (
+          <div className={`mt-4 flex flex-wrap items-center justify-between gap-3 ${NOTE_WARN}`}>
+            <span>
+              {phase === 'TIMEOUT'
+                ? '응답이 지연되고 있습니다. 다시 시도해 주세요.'
+                : '문제가 발생했습니다. 다시 시도해 주세요.'}
+            </span>
+            <button type="button" onClick={handleRetry} aria-label="다시 시도" className={BTN_SECONDARY}>
+              재시도
+            </button>
+          </div>
+        )}
+
+        {/* 동의 체크박스 */}
+        <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-[12px] border border-ward-line px-4 py-3 text-[15px] text-ward-ink">
+          <input
+            type="checkbox"
+            checked={agreed}
+            onChange={(e) => setAgreed(e.target.checked)}
+            disabled={busy}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[#1e40af]"
           />
-        </div>
+          <span>시연 영상은 사전 동의된 데이터 또는 공개 데이터입니다.</span>
+        </label>
+
+        {/* 분석 시작 */}
+        <button
+          type="button"
+          onClick={handleStart}
+          disabled={!file || !agreed || busy}
+          aria-label="분석 시작"
+          className={`mt-4 w-full ${BTN_PRIMARY}`}
+        >
+          {busy ? '처리 중...' : '분석 시작'}
+        </button>
+        {!busy && (!file || !agreed) && (
+          <p className="mt-2 text-center text-[13px] text-ward-muted">
+            {!file ? '영상을 고르면 시작할 수 있어요.' : '위 확인 칸에 표시하면 시작할 수 있어요.'}
+          </p>
+        )}
+      </section>
+
+      {(onCapture || onWebcam) && (
+        <p className="mt-5 px-1 text-[14px] text-ward-muted">
+          그 밖의 도구:{' '}
+          {onCapture && (
+            <button type="button" onClick={onCapture} disabled={busy} aria-label="파일럿 촬영 화면으로 전환" className={LINK}>
+              파일럿 촬영
+            </button>
+          )}
+          {onCapture && onWebcam && ' · '}
+          {onWebcam && (
+            <button type="button" onClick={onWebcam} disabled={busy} aria-label="웹캠 모드로 전환" className={LINK}>
+              웹캠 실시간(실험)
+            </button>
+          )}
+        </p>
       )}
-
-      {/* 타임아웃/에러 재시도 안내 */}
-      {(phase === 'TIMEOUT' || phase === 'ERROR') && (
-        <div className="mt-4 flex items-center justify-between rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-700">
-          <span>
-            {phase === 'TIMEOUT'
-              ? '응답이 지연되고 있습니다. 다시 시도해 주세요.'
-              : '문제가 발생했습니다. 다시 시도해 주세요.'}
-          </span>
-          <button
-            type="button"
-            onClick={handleRetry}
-            aria-label="다시 시도"
-            className="rounded-md bg-amber-600 px-3 py-1 text-xs font-medium text-white hover:bg-amber-700"
-          >
-            재시도
-          </button>
-        </div>
-      )}
-
-      {/* 동의 체크박스 */}
-      <label className="mt-6 flex items-start gap-2 text-sm text-gray-600">
-        <input
-          type="checkbox"
-          checked={agreed}
-          onChange={(e) => setAgreed(e.target.checked)}
-          disabled={busy}
-          className="mt-0.5"
-        />
-        <span>시연 영상은 사전 동의된 데이터 또는 공개 데이터입니다.</span>
-      </label>
-
-      {/* 분석 시작 */}
-      <button
-        type="button"
-        onClick={handleStart}
-        disabled={!file || !agreed || busy}
-        aria-label="분석 시작"
-        className="mt-4 w-full rounded-xl bg-blue-600 py-3 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-      >
-        {busy ? '처리 중...' : '분석 시작'}
-      </button>
 
       {/* 추론 폴러 (INFERRING 동안만 마운트) */}
       {phase === 'INFERRING' && sessionId && (
@@ -206,6 +208,6 @@ export default function UploadPage({ onComplete, onWebcam, onCapture, onRecord }
           onClose={() => setModal(null)}
         />
       )}
-    </div>
+    </ToolShell>
   );
 }

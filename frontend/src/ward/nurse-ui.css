@@ -43,6 +43,17 @@
 .nurse-kind svg { width: 16px; height: 16px; }
 .nurse-count { font-size: 12px; font-weight: 750; border-radius: 20px; background: rgba(255,255,255,.23); padding: 4px 8px; }
 .nurse-alarm-label { margin-left: auto; font-size: 12px; font-weight: 700; }
+.nurse-quiet-label { color: #5b6472; font-weight: 600; }
+.nurse-relay-tools { margin-top: 12px; font-size: 14px; line-height: 1.6; }
+.nurse-relay-tools p { margin-top: 4px; }
+.nurse-relay-tools code { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #eef3f9; color: #142d4e; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; user-select: all; }
+.nurse-reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.nurse-reply-title { font-size: 13px; font-weight: 750; margin-right: 2px; }
+.nurse-reply-button { min-height: 42px; padding: 7px 14px; border-radius: 9px; border: 1px solid #b9c6d8; background: #fff; color: #142d4e; font-size: 15px; font-weight: 750; cursor: pointer; }
+.nurse-reply-button:hover { background: #eef3f9; }
+.nurse-reply-note { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 14px; font-weight: 750; color: #166534; }
+.nurse-reply-note svg { width: 18px; height: 18px; flex-shrink: 0; }
+.nurse-strength-note { color: #5b4a12; }
 .nurse-card-content h3 { font-size: clamp(24px, 2.7vw, 32px); font-weight: 800; line-height: 1.35; margin: 0; letter-spacing: -.035em; word-break: keep-all; overflow-wrap: anywhere; }
 .nurse-candidates { font-size: clamp(17px, 1.8vw, 22px); font-weight: 650; line-height: 1.6; margin-top: 7px; word-break: keep-all; overflow-wrap: anywhere; }
 .nurse-card-note, .nurse-card-hint { margin-top: 8px; font-size: 15px; line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere; }
@@ -111,3 +122,25 @@
 .nurse-enroll-note { font-weight: 700; }
 /* 브라우저 알림 켜짐 표시 */
 .nurse-notify-on { display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 8px 14px; border-radius: 11px; background: #eef8f1; color: #14532d; border: 1px solid #93bba2; font-size: 14px; font-weight: 750; }
+
+/* ── 위쪽 낮추기: 1366×768에서 첫 화면에 카드가 두 장쯤 보이게 제목·안내·요약 칸을 얇게 둔다. ── */
+.nurse-page { padding-top: 20px; }
+.nurse-heading { margin-bottom: 14px; }
+.nurse-heading h1 { font-size: clamp(24px, 2.4vw, 28px); }
+.nurse-description { margin-top: 3px; font-size: 14px; }
+.nurse-notes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.nurse-notes:empty { display: none; }
+.nurse-notes .nurse-sound-note { margin-bottom: 0; padding: 8px 13px; font-size: 13px; }
+.nurse-notes .nurse-sound-note.has-alarm { font-weight: 600; }
+.nurse-summary { gap: 12px; margin-bottom: 18px; }
+.nurse-stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-height: 0; padding: 12px 18px; border-radius: 13px; }
+.nurse-stat > strong { display: inline; margin-top: 0; font-size: 28px; }
+.nurse-stat p { margin-top: 0; }
+@media (max-width: 767px) {
+  .nurse-page { padding-top: 16px; }
+  .nurse-heading { gap: 12px; }
+  .nurse-summary { gap: 8px; margin-bottom: 16px; }
+  .nurse-stat { min-height: 0; padding: 10px 11px; gap: 2px 8px; }
+  .nurse-stat > strong { font-size: 24px; }
+  .nurse-stat p { display: none; }
+}

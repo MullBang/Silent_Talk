@@ -1,5 +1,5 @@
 // nursePresentation.js — 간호사 화면 표시용 순수 함수 (node --test로 검사). 필터는 저장된 카드와 경보음 판단을 바꾸지 않는다.
-import { isAlarmKind, sortNewestFirst, unackedSince } from './wardStore.js';
+import { isAlarmCard, isWeakPossible, sortNewestFirst, unackedSince } from './wardStore.js';
 
 /** 카드를 확인한 직후 이 시간(ms) 안의 확인 누름은 무시한다 (두 번 누르기가 자리를 옮겨 온 다음 카드를 확인하지 않게). */
 export const ACK_MERGE_MS = 700;
@@ -27,7 +27,8 @@ export const NURSE_FILTERS = Object.freeze([
 /**
  * 카드 개수 요약 (같은 요청을 합친 카드는 하나로 센다).
  * @param {Array<object>} cards
- * @returns {{total:number, open:number, acked:number, alarms:number}}
+ * @returns {{total:number, open:number, acked:number, alarms:number, weak:number}}
+ *   alarms는 확인하지 않은 경보 카드(약한 긴급 가능성 제외), weak는 확인하지 않은 약한 긴급 가능성 카드 수다.
  */
 export function nurseSummary(cards) {
   return (Array.isArray(cards) ? cards : []).reduce((sum, card) => {
@@ -35,15 +36,17 @@ export function nurseSummary(cards) {
     if (card.acked) sum.acked += 1;
     else {
       sum.open += 1;
-      if (isAlarmKind(card.kind)) sum.alarms += 1;
+      if (isAlarmCard(card)) sum.alarms += 1;
+      else if (isWeakPossible(card)) sum.weak += 1;
     }
     return sum;
-  }, { total: 0, open: 0, acked: 0, alarms: 0 });
+  }, { total: 0, open: 0, acked: 0, alarms: 0, weak: 0 });
 }
 
 /**
  * 필터에 맞는 카드 (보이기만 바꾸고 저장된 카드·경보음 판단은 바꾸지 않는다).
- * 확인하지 않은 경보 카드(긴급·긴급 호출·긴급 가능성)를 맨 위에, 확인한 카드를 맨 아래에 두고, 각 묶음은 최신순이다.
+ * 확인하지 않은 경보 카드를 맨 위에(긴급·긴급 호출 먼저, 그다음 긴급 가능성, 그다음 약한 긴급 가능성), 확인한 카드를 맨 아래에
+ * 두고, 각 묶음은 최신순이다.
  * @param {Array<object>} cards
  * @param {'open'|'all'|'acked'} filter
  * @returns {Array<object>}
@@ -52,9 +55,15 @@ export function visibleNurseCards(cards, filter) {
   const shown = sortNewestFirst(Array.isArray(cards) ? cards : []).filter((card) => (
     filter === 'open' ? !card.acked : filter === 'acked' ? card.acked : true
   ));
-  // 확인하지 않은 경보 → 확인하지 않은 나머지 → 확인한 카드 (각 묶음 안에서는 최신순).
-  const rank = (card) => (card.acked ? 2 : isAlarmKind(card.kind) ? 0 : 1);
-  return [0, 1, 2].flatMap((r) => shown.filter((card) => rank(card) === r));
+  // 확인하지 않은 긴급·긴급 호출(빨강) → 긴급 가능성(노랑) → 약한 긴급 가능성 → 확인하지 않은 나머지 → 확인한 카드
+  // (각 묶음 안에서는 최신순).
+  const rank = (card) => {
+    if (card.acked) return 4;
+    if (isWeakPossible(card)) return 2;
+    if (!isAlarmCard(card)) return 3;
+    return card.kind === 'emergency_possible' ? 1 : 0;
+  };
+  return [0, 1, 2, 3, 4].flatMap((r) => shown.filter((card) => rank(card) === r));
 }
 
 /**
@@ -105,7 +114,7 @@ export function notificationFor(card, text) {
       tag: String(card?.id || 'ward-card'),
     };
   }
-  const urgent = isAlarmKind(card?.kind);
+  const urgent = isAlarmCard(card);
   const label = text?.label || '일반 요청';
   const headline = text?.headline || '';
   const repeat = Number(card?.count) > 1 ? ` (×${card.count})` : '';
