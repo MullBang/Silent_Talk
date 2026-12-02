@@ -1,0 +1,39 @@
+{
+  "schema": "silenttalk-prebuilt-v1",
+  "built_at": "2026-12-02 19:56:34",
+  "source_commit": "a033a3b36422998f56fa6ffea6e5aa007dfe1a8b",
+  "source_dirty": false,
+  "source_sha256": "8e70171af8301ba0c2fd06a8a3efeceba3c0b78bd3e6dbd3fa85c921ad73766c",
+  "builds": {
+    "screen": {
+      "files": {
+        "assets/index-CFIltgCn.js": "0df56ab819c9780f4f2eb4a911ac1c040a57fb05cffffb5488652f4888731fba",
+        "assets/index-Dcy98yjN.css": "09bbf405069ff75abc4b6d426dad2ce52025a54f4317dc816d74879aee098023",
+        "index.html": "7fd14b44244f2eddaae48724f86aefb5532e25fd757f222321d313a98eed061c"
+      },
+      "bytes": 715546
+    },
+    "screen-relay": {
+      "files": {
+        "assets/index-BCcZsjAx.js": "c4bc87a87e6815c810eb3583e6e0993037006a0f8ff41707e6df32ec6c5f827d",
+        "assets/index-Dcy98yjN.css": "09bbf405069ff75abc4b6d426dad2ce52025a54f4317dc816d74879aee098023",
+        "index.html": "d106285e4b188e3e79b80ecbcfcf499e2786be0831c32f0cf38c65d064d01e4f"
+      },
+      "bytes": 715480
+    }
+  },
+  "wasm": {
+    "package": "@mediapipe/tasks-vision",
+    "version": "0.10.35",
+    "url": "https://registry.npmjs.org/@mediapipe/tasks-vision/-/tasks-vision-0.10.35.tgz",
+    "integrity": "sha512-HOvadwVRE6JC+45nyYhmnywnr5h/J8KZvOeUNVOG9q/0875pZgItznFB9bRTvLc264YSJqiZ1NsIpCStJw/egg==",
+    "files": {
+      "vision_wasm_internal.js": "e7fd9858e8e8f221d9b96eddc11f8e077f263e0b7bbd79d3cbe882b134274f8c",
+      "vision_wasm_internal.wasm": "6a5c64584c2ab61c763b6e204afbdbc7ce1caf7f5216187322bca8df94f646bc",
+      "vision_wasm_module_internal.js": "1f1d6215324a1fe62f6742d49a3db911170987ca18ad8c1b75f1a1c82acf2b44",
+      "vision_wasm_module_internal.wasm": "617b8e0248dbd27e9d7ece4218004eae4cefb499196d1bb4fa0e3fef21708756",
+      "vision_wasm_nosimd_internal.js": "438d1fe8ff7f4d946025bc211c291543c037d8a3785ed4eee60f1f521b236296",
+      "vision_wasm_nosimd_internal.wasm": "8a3092d34c79d3f57e6ba8592105e8a90f6b07c27891ffecd14cca428bfd3e31"
+    }
+  }
+}

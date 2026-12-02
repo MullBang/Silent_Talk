@@ -20,6 +20,7 @@ sys.path.insert(0, str(DEPLOY))
 import bundle_common as bc  # noqa: E402
 import build_bundle  # noqa: E402
 import check  # noqa: E402
+import fetch_parts  # noqa: E402
 import git_shim  # noqa: E402
 import install  # noqa: E402
 import launch  # noqa: E402
@@ -865,4 +866,416 @@ def test_check_reports_server_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "bc.running_server_mode()" in source and 'report.data["server_mode"]' in source
     install_source = (DEPLOY / "install.py").read_text(encoding="utf-8")
     assert "bc.FILTER_SERVER_SCRIPT.is_file()" in install_source and "bc.CLOUDFLARED.is_file()" in install_source
+
+
+# ---------------------------------------------------------------------------
+# 깃허브에서 받은 폴더: 빠진 것 받아 채우기 (fetch_parts.py), 저장소에 넣어 둔 준비물 (deploy/prebuilt)
+# ---------------------------------------------------------------------------
+
+class _Log:
+    """설치 기록기 대역: 줄을 모아 둔다."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def _add(self, text: str) -> None:
+        self.lines.append(text)
+
+    ok = info = warn = write = _add
+
+
+def _point_root(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    """bundle_common의 경로를 임시 폴더로 돌린다."""
+    monkeypatch.setattr(bc, "ROOT", root)
+    monkeypatch.setattr(bc, "DEPLOY", root / "deploy")
+    monkeypatch.setattr(bc, "RUNTIME", root / "deploy" / "runtime")
+    monkeypatch.setattr(bc, "UPSTREAM", root / "experiments" / "olkavs_official" / "upstream")
+    monkeypatch.setattr(bc, "WEIGHTS", root / "experiments" / "olkavs_official" / "weights" / "multiview_lip.pt")
+    monkeypatch.setattr(bc, "WARD_THRESHOLDS", root / "deploy" / "ward_thresholds.json")
+    monkeypatch.setattr(bc, "FILTER_SERVER_SCRIPT", root / "server" / "server.py")
+    monkeypatch.setattr(bc, "CLOUDFLARED", root / "server" / "cloudflared.exe")
+    (root / "deploy").mkdir(parents=True, exist_ok=True)
+
+
+def test_prebuilt_screens_match_frontend_source() -> None:
+    manifest = fetch_parts.load_prebuilt_manifest()
+    assert manifest is not None, "deploy/prebuilt/manifest.json 이 저장소에 있어야 깃허브에서 받아 바로 설치된다"
+    assert manifest["source_sha256"] == fetch_parts.screen_source_sha256(), (
+        "화면 원본(frontend/src 등)이 준비물과 다릅니다. 커밋한 뒤 py -3.11 deploy/build_prebuilt.py 를 다시 돌려 "
+        "deploy/prebuilt 를 함께 커밋하세요.")
+    assert manifest["source_dirty"] is False
+    for key in fetch_parts.SCREEN_BUILDS:
+        files = manifest["builds"][key]["files"]
+        folder = fetch_parts.prebuilt_dir() / key
+        on_disk = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+        assert on_disk == set(files), f"{key}: 준비물 폴더와 목록이 같아야 한다"
+        for rel, sha in files.items():
+            assert bc.sha256_file(folder / rel) == sha, f"{key}/{rel}"
+            assert not rel.startswith("mediapipe/") and not rel.startswith("models/"), "큰 파일은 저장소에 넣지 않는다"
+        html = (folder / "index.html").read_text(encoding="utf-8")
+        assets = [rel for rel in files if rel.startswith("assets/")]
+        assert assets and all(rel in html for rel in assets if rel.endswith((".js", ".css")))
+    lock = json.loads((bc.ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
+    entry = lock["packages"]["node_modules/@mediapipe/tasks-vision"]
+    assert (manifest["wasm"]["version"], manifest["wasm"]["url"], manifest["wasm"]["integrity"]) == (
+        entry["version"], entry["resolved"], entry["integrity"])
+    attrs = (bc.ROOT / ".gitattributes").read_text(encoding="utf-8")
+    assert "deploy/prebuilt/** -text" in attrs and "*.bat -text" in attrs and "*.cmd -text" in attrs
+
+
+def test_screen_source_hash_ignores_line_endings(tmp_path: Path) -> None:
+    for name, eol in (("a", b"\n"), ("b", b"\r\n")):
+        src = tmp_path / name / "frontend" / "src"
+        src.mkdir(parents=True)
+        (src / "main.jsx").write_bytes(b"one" + eol + b"two" + eol)
+        (src / "bin.dat").write_bytes(b"\x00\r\n")
+        (tmp_path / name / "frontend" / "index.html").write_bytes(b"<html>" + eol)
+    first, second = (fetch_parts.screen_source_sha256(tmp_path / name) for name in ("a", "b"))
+    assert first == second, "깃허브 zip(LF)과 Windows에서 받은 저장소(CRLF)의 지문이 같아야 한다"
+    (tmp_path / "b" / "frontend" / "src" / "main.jsx").write_bytes(b"one\ntwo!\n")
+    assert fetch_parts.screen_source_sha256(tmp_path / "b") != first
+
+
+def test_prebuilt_thresholds_are_the_frozen_values() -> None:
+    doc = bc.load_ward_thresholds(fetch_parts.prebuilt_dir() / "ward_thresholds.json")
+    assert doc is not None
+    assert doc["values"] == {"min_margin": 0.7, "min_score": -2.9, "possible_min_score": None, "enroll_max_distance": 0.26}
+    assert doc["source"]["kind"] == "freeze" and doc["source"]["freeze_path"] == "docs/병실명령_동결_2026-11-10.json"
+
+
+def test_upstream_tree_matches_pinned_commit() -> None:
+    expected = bc.core_constants()["upstream_commit"]
+    files = fetch_parts.load_upstream_tree(expected)
+    assert len(files) == 59 and "configs/v_inference.yaml" in files
+    with pytest.raises(bc.BundleError):
+        fetch_parts.load_upstream_tree("0" * 40)
+    assert fetch_parts.git_blob_sha1(b"") == "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    assert fetch_parts.git_blob_sha1(b"hello\n") == "ce013625030ba8dba906f756967f9e9ca394464a"
+    assert fetch_parts.UPSTREAM_ZIP_URL.format(commit=expected).startswith(
+        "https://github.com/IIP-Sogang/olkavs-avspeech/archive/")
+
+
+def _upstream_zip(path: Path, files: dict[str, bytes]) -> None:
+    import zipfile  # noqa: PLC0415
+
+    with zipfile.ZipFile(path, "w") as bundle:
+        bundle.writestr("olkavs-avspeech-" + SHA + "/", "")
+        for name, data in files.items():
+            bundle.writestr("olkavs-avspeech-" + SHA + "/" + name, data)
+
+
+def test_ensure_upstream_unpacks_only_verified_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _point_root(monkeypatch, tmp_path)
+    monkeypatch.setattr(bc, "core_constants", lambda root=None: {"upstream_commit": SHA, "checkpoint_sha256": "0" * 64})
+    good = {"configs/v_inference.yaml": b"a: 1\n", "avsr/model.py": b"print(1)\n"}
+    bc.save_json(fetch_parts.upstream_tree_path(), {
+        "schema": fetch_parts.UPSTREAM_TREE_SCHEMA, "commit": SHA,
+        "files": {name: fetch_parts.git_blob_sha1(data) for name, data in good.items()}})
+    served: dict[str, bytes] = dict(good)
+    calls: list[str] = []
+
+    def fake_download(url: str, part: Path, label: str, log: object, **kwargs: object) -> Path:
+        calls.append(url)
+        part.parent.mkdir(parents=True, exist_ok=True)
+        _upstream_zip(part, served)
+        return part
+
+    monkeypatch.setattr(fetch_parts, "download", fake_download)
+    log = _Log()
+    served["avsr/model.py"] = b"print('changed')\n"
+    with pytest.raises(bc.BundleError) as caught:
+        fetch_parts.ensure_upstream(log)
+    assert "avsr/model.py" in caught.value.message and not bc.UPSTREAM.exists(), "내용이 다른 코드는 두지 않는다"
+    assert len(calls) == 2, "한 번은 새로 받아 본다"
+    served.update(good, extra=b"x")
+    with pytest.raises(bc.BundleError):
+        fetch_parts.ensure_upstream(log)
+    assert not bc.UPSTREAM.exists(), "목록에 없는 파일이 더 있어도 거부한다"
+    del served["extra"]
+    assert fetch_parts.ensure_upstream(log) == "fetched"
+    assert (bc.UPSTREAM / "configs" / "v_inference.yaml").read_bytes() == b"a: 1\n"
+    assert git_shim.read_head_commit(bc.UPSTREAM) == SHA, "인식 워커의 commit 확인이 통과해야 한다"
+    count = len(calls)
+    assert fetch_parts.ensure_upstream(log) == "present" and len(calls) == count, "있으면 다시 받지 않는다"
+    (bc.UPSTREAM / ".git" / "HEAD").write_text("1" * 40 + "\n", encoding="utf-8")
+    with pytest.raises(bc.BundleError) as caught:
+        fetch_parts.ensure_upstream(log)
+    assert "지운 뒤" in caught.value.hint, "다른 commit의 폴더를 마음대로 지우지 않는다"
+
+
+def test_ensure_weights_checks_hash_and_follows_drive_form(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import hashlib  # noqa: PLC0415
+
+    _point_root(monkeypatch, tmp_path)
+    payload = b"weights" * 100
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(bc, "core_constants", lambda root=None: {"upstream_commit": SHA, "checkpoint_sha256": digest})
+    form = ('<form id="download-form" action="https://drive.usercontent.google.com/download" method="get">'
+            f'<input type="hidden" name="id" value="{fetch_parts.WEIGHTS_FILE_ID}">'
+            '<input type="hidden" name="confirm" value="t"><input type="hidden" name="uuid" value="abc-1"></form>')
+    urls: list[str] = []
+    body = {"data": b"broken"}
+
+    def fake_download(url: str, part: Path, label: str, log: object, **kwargs: object) -> Path:
+        urls.append(url)
+        if len(urls) == 1:
+            raise fetch_parts.HtmlReply(form)
+        part.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(body["data"])
+        return part
+
+    monkeypatch.setattr(fetch_parts, "download", fake_download)
+    with pytest.raises(bc.BundleError) as caught:
+        fetch_parts.ensure_weights(_Log())
+    assert "SHA-256" in caught.value.message and not bc.WEIGHTS.exists()
+    assert not (fetch_parts.downloads_dir() / "multiview_lip.pt.part").exists(), "틀린 파일은 지우고 새로 받게 한다"
+    assert "uuid=abc-1" in urls[1] and urls[1].startswith("https://drive.usercontent.google.com/download?")
+    urls.clear()
+    body["data"] = payload
+    assert fetch_parts.ensure_weights(_Log()) == "fetched" and bc.WEIGHTS.read_bytes() == payload
+    assert fetch_parts.ensure_weights(_Log()) == "present"
+    bc.WEIGHTS.unlink()
+
+    def always_html(url: str, part: Path, label: str, log: object, **kwargs: object) -> Path:
+        raise fetch_parts.HtmlReply("<html>Too many users have viewed or downloaded this file recently.</html>")
+
+    monkeypatch.setattr(fetch_parts, "download", always_html)
+    with pytest.raises(bc.BundleError) as caught:
+        fetch_parts.ensure_weights(_Log())
+    assert fetch_parts.WEIGHTS_PAGE in caught.value.hint, "한도 초과 화면이면 손으로 받는 방법을 알려 준다"
+    assert fetch_parts.drive_form_url(form.replace("drive.usercontent.google.com", "evil.example.com")) is None
+    assert fetch_parts.drive_form_url(form.replace(fetch_parts.WEIGHTS_FILE_ID, "other")) is None
+
+
+def test_download_resumes_and_rejects_html(tmp_path: Path) -> None:
+    import http.server  # noqa: PLC0415
+
+    payload = bytes(range(256)) * 40
+    seen: list[str | None] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/page":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(b"<html>quota</html>")
+                return
+            asked = self.headers.get("Range")
+            seen.append(asked)
+            start = int(asked.split("=")[1].rstrip("-")) if asked else 0
+            self.send_response(206 if asked else 200)
+            if asked:
+                self.send_header("Content-Range", f"bytes {start}-{len(payload) - 1}/{len(payload)}")
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(payload) - start))
+            self.end_headers()
+            self.wfile.write(payload[start:])
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        part = tmp_path / "dl" / "file.part"
+        part.parent.mkdir()
+        part.write_bytes(payload[:1000])
+        assert fetch_parts.download(base + "/file", part, "시험", _Log(), expected_bytes=len(payload)) == part
+        assert part.read_bytes() == payload and seen == ["bytes=1000-"], "받다 만 데부터 이어서 받는다"
+        fetch_parts.download(base + "/file", part, "시험", _Log(), expected_bytes=len(payload))
+        assert len(seen) == 1, "다 받은 파일은 다시 받지 않는다"
+        with pytest.raises(fetch_parts.HtmlReply):
+            fetch_parts.download(base + "/page", tmp_path / "dl" / "page.part", "시험", _Log(), reject_html=True)
+        with pytest.raises(bc.BundleError) as caught:
+            fetch_parts.download(base + "/file", tmp_path / "dl" / "short.part", "시험", _Log(),
+                                 expected_bytes=len(payload) + 5, attempts=1)
+        assert "크기" in caught.value.message
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _fake_prebuilt(root: Path, source_sha: str = "a" * 64) -> dict:
+    import hashlib  # noqa: PLC0415
+
+    builds = {}
+    for key in fetch_parts.SCREEN_BUILDS:
+        folder = root / "deploy" / "prebuilt" / key
+        (folder / "assets").mkdir(parents=True)
+        (folder / "index.html").write_bytes(f"<html>{key}</html>".encode())
+        (folder / "assets" / "index.js").write_bytes(b"console.log(1)")
+        builds[key] = {"files": {rel: bc.sha256_file(folder / rel) for rel in ("index.html", "assets/index.js")}}
+    manifest = {"schema": fetch_parts.PREBUILT_SCHEMA, "source_sha256": source_sha, "builds": builds,
+                "wasm": {"package": "@mediapipe/tasks-vision", "version": "0.0.1",
+                         "url": "https://registry.npmjs.org/x.tgz", "integrity": "sha512-x",
+                         "files": {"vision.wasm": hashlib.sha256(b"wasm").hexdigest()}}}
+    bc.save_json(root / "deploy" / "prebuilt" / "manifest.json", manifest)
+    public = root / "frontend" / "public" / "models"
+    public.mkdir(parents=True, exist_ok=True)
+    (public / "face.tflite").write_bytes(b"model")
+    return manifest
+
+
+def test_ensure_screens_composes_from_prebuilt_and_keeps_own_builds(monkeypatch: pytest.MonkeyPatch,
+                                                                    tmp_path: Path) -> None:
+    _point_root(monkeypatch, tmp_path)
+    _fake_prebuilt(tmp_path)
+    wasm = tmp_path / "wasm"
+    wasm.mkdir()
+    (wasm / "vision.wasm").write_bytes(b"wasm")
+    fetched: list[int] = []
+    monkeypatch.setattr(fetch_parts, "ensure_wasm", lambda manifest, log: fetched.append(1) or wasm)
+    own = tmp_path / "frontend" / "dist-relay"
+    own.mkdir(parents=True)
+    (own / "index.html").write_text("<html>built by npm</html>", encoding="utf-8")
+    result = fetch_parts.ensure_screens(_Log())
+    assert result == {"screen": "composed", "screen-relay": "own"}, "직접 빌드한 화면은 건드리지 않는다"
+    dist = tmp_path / "frontend" / "dist"
+    assert (dist / "index.html").read_bytes() == b"<html>screen</html>"
+    assert (dist / "assets" / "index.js").is_file() and (dist / "models" / "face.tflite").read_bytes() == b"model"
+    assert (dist / "mediapipe" / "wasm" / "vision.wasm").read_bytes() == b"wasm"
+    assert (own / "index.html").read_text(encoding="utf-8") == "<html>built by npm</html>"
+    assert fetch_parts.ensure_screens(_Log())["screen"] == "present" and len(fetched) == 1, "같은 준비물이면 다시 만들지 않는다"
+    import shutil  # noqa: PLC0415
+
+    shutil.rmtree(tmp_path / "deploy" / "prebuilt")
+    (tmp_path / "frontend" / "public" / "models" / "face.tflite").write_bytes(b"model")
+    manifest = _fake_prebuilt(tmp_path, "b" * 64)
+    assert manifest["source_sha256"] == "b" * 64
+    assert fetch_parts.ensure_screens(_Log())["screen"] == "composed", "저장소를 새로 받아 준비물이 바뀌면 다시 만든다"
+    (tmp_path / "deploy" / "prebuilt" / "screen" / "assets" / "index.js").write_bytes(b"tampered")
+    bc.save_json(fetch_parts.screens_state_path(), {})
+    shutil.rmtree(dist)
+    with pytest.raises(bc.BundleError):
+        fetch_parts.ensure_screens(_Log())
+    assert not dist.exists() and not dist.with_name("dist.staging").exists(), "목록과 다른 준비물로는 만들지 않는다"
+
+
+def test_ensure_wasm_checks_package_integrity(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import base64  # noqa: PLC0415
+    import hashlib  # noqa: PLC0415
+    import io as _io  # noqa: PLC0415
+    import tarfile  # noqa: PLC0415
+
+    _point_root(monkeypatch, tmp_path)
+    buffer = _io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
+        for name, data in (("package/wasm/vision.wasm", b"wasm"), ("package/wasm/other.js", b"skip"),
+                           ("package/../evil.wasm", b"bad"), ("package/vision_bundle.mjs", b"code")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            bundle.addfile(info, _io.BytesIO(data))
+    blob = buffer.getvalue()
+    manifest = {"wasm": {"package": "@mediapipe/tasks-vision", "version": "0.0.1", "url": "https://registry.npmjs.org/x.tgz",
+                         "integrity": "sha512-" + base64.b64encode(hashlib.sha512(blob).digest()).decode(),
+                         "files": {"vision.wasm": hashlib.sha256(b"wasm").hexdigest()}}}
+
+    def fake_download(url: str, part: Path, label: str, log: object, **kwargs: object) -> Path:
+        part.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(blob)
+        return part
+
+    monkeypatch.setattr(fetch_parts, "download", fake_download)
+    folder = fetch_parts.ensure_wasm(manifest, _Log())
+    assert sorted(p.name for p in folder.iterdir()) == ["vision.wasm"], "목록에 있는 wasm 파일만 꺼낸다"
+    assert not (tmp_path / "deploy" / "runtime" / "evil.wasm").exists()
+    manifest["wasm"]["integrity"] = "sha512-" + base64.b64encode(b"0" * 64).decode()
+    manifest["wasm"]["version"] = "0.0.2"
+    with pytest.raises(bc.BundleError) as caught:
+        fetch_parts.ensure_wasm(manifest, _Log())
+    assert "지문" in caught.value.message
+
+
+def test_ensure_parts_does_nothing_in_a_complete_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _point_root(monkeypatch, tmp_path)
+    monkeypatch.setattr(bc, "core_constants", lambda root=None: {"upstream_commit": SHA, "checkpoint_sha256": "0" * 64})
+    (bc.UPSTREAM / "configs").mkdir(parents=True)
+    (bc.UPSTREAM / "configs" / "v_inference.yaml").write_text("a: 1\n", encoding="utf-8")
+    fetch_parts.write_minimal_git(bc.UPSTREAM, SHA)
+    bc.WEIGHTS.parent.mkdir(parents=True)
+    bc.WEIGHTS.write_bytes(b"w")
+    for folder in ("dist", "dist-relay"):
+        (tmp_path / "frontend" / folder).mkdir(parents=True)
+        (tmp_path / "frontend" / folder / "index.html").write_text("<html></html>", encoding="utf-8")
+    bc.FILTER_SERVER_SCRIPT.parent.mkdir(parents=True)
+    bc.FILTER_SERVER_SCRIPT.write_text("", encoding="utf-8")
+
+    def no_network(*args: object, **kwargs: object) -> Path:
+        raise AssertionError("묶음에서는 아무것도 받지 않는다")
+
+    monkeypatch.setattr(fetch_parts, "download", no_network)
+    result = fetch_parts.ensure_parts(_Log(), skip_tunnel=True)
+    assert result == {"upstream": "present", "weights": "present", "screens": {"screen": "own", "screen-relay": "own"},
+                      "thresholds": "none", "cloudflared": "skipped", "fetched": False}
+    bc.CLOUDFLARED.write_bytes(b"exe")
+    assert fetch_parts.ensure_parts(_Log())["cloudflared"] == "present"
+
+
+def test_cloudflared_failure_does_not_stop_install(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _point_root(monkeypatch, tmp_path)
+    bc.FILTER_SERVER_SCRIPT.parent.mkdir(parents=True)
+    bc.FILTER_SERVER_SCRIPT.write_text("", encoding="utf-8")
+
+    def wrong_file(url: str, part: Path, label: str, log: object, **kwargs: object) -> Path:
+        part.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(b"not cloudflared")
+        return part
+
+    monkeypatch.setattr(fetch_parts, "download", wrong_file)
+    log = _Log()
+    assert fetch_parts.ensure_cloudflared(log) == "failed" and not bc.CLOUDFLARED.exists()
+    assert any("시연_실행_터널.bat" in line for line in log.lines)
+    assert fetch_parts.CLOUDFLARED_SHA256 in build_bundle.CLOUDFLARED_KNOWN_SHA256
+    assert build_bundle.CLOUDFLARED_KNOWN_SHA256[fetch_parts.CLOUDFLARED_SHA256] == fetch_parts.CLOUDFLARED_VERSION
+    assert fetch_parts.CLOUDFLARED_VERSION in fetch_parts.CLOUDFLARED_URL
+
+
+def test_thresholds_copied_from_prebuilt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    source = (fetch_parts.prebuilt_dir() / "ward_thresholds.json").read_bytes()
+    _point_root(monkeypatch, tmp_path)
+    assert fetch_parts.ensure_thresholds(_Log()) == "none"
+    (tmp_path / "deploy" / "prebuilt").mkdir()
+    (tmp_path / "deploy" / "prebuilt" / "ward_thresholds.json").write_bytes(source)
+    assert fetch_parts.ensure_thresholds(_Log()) == "copied"
+    assert bc.load_ward_thresholds()["values"]["enroll_max_distance"] == 0.26
+    assert fetch_parts.ensure_thresholds(_Log()) == "present"
+
+
+def test_root_launchers_are_the_templates_with_crlf() -> None:
+    for name in build_bundle.ROOT_SCRIPTS:
+        template = (DEPLOY / "templates" / name).read_bytes()
+        assert (bc.ROOT / name).read_bytes() == template, f"{name}: 저장소 맨 위 파일은 templates와 같아야 한다"
+        assert b"\r\n" in template and b"\n" not in template.replace(b"\r\n", b""), f"{name}: CRLF 줄바꿈"
+    setup = (DEPLOY / "templates" / "설치.bat").read_text(encoding="utf-8")
+    assert bc.PYTHON_DOWNLOAD_URL in setup, "설치.bat이 받는 파이썬과 안내하는 파이썬이 같아야 한다"
+    assert "5EE42C4EEE1E6B4464BB23722F90B45303F79442DF63083F05322F1785F5FDDE" in setup, "받은 설치 파일의 지문을 확인한다"
+    assert "InstallAllUsers=0" in setup and "choice /c YN" in setup, "묻고 나서, 이 사용자 계정에만 설치한다"
+    assert "fetch_parts.py" in build_bundle.DEPLOY_FILES, "install.py가 불러오므로 묶음에도 들어가야 한다"
+
+
+def test_vc_redist_offer_needs_consent_and_microsoft_signature(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _point_root(monkeypatch, tmp_path)
+    monkeypatch.setattr(fetch_parts, "ask_yes", lambda question, assume_yes=False: False)
+
+    def no_download(*args: object, **kwargs: object) -> Path:
+        raise AssertionError("동의 없이 받지 않는다")
+
+    monkeypatch.setattr(fetch_parts, "download", no_download)
+    assert fetch_parts.offer_vc_redist(_Log()) is False
+
+    def fake_download(url: str, part: Path, label: str, log: object, **kwargs: object) -> Path:
+        assert url == bc.VC_REDIST_URL
+        part.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(b"MZ")
+        return part
+
+    ran: list[list[str]] = []
+    monkeypatch.setattr(fetch_parts, "ask_yes", lambda question, assume_yes=False: True)
+    monkeypatch.setattr(fetch_parts, "download", fake_download)
+    monkeypatch.setattr(fetch_parts, "signed_by", lambda path, signer: False)
+    monkeypatch.setattr(fetch_parts.subprocess, "run", lambda cmd, **kwargs: ran.append(cmd))
+    assert fetch_parts.offer_vc_redist(_Log()) is False and not ran, "서명을 확인하지 못한 파일은 실행하지 않는다"
+    assert install.check_python.__defaults__ == (False,)
 

@@ -1,0 +1,6 @@
+# Windows 실행 파일(.bat/.cmd)은 CRLF 그대로 저장한다. 깃허브 Download ZIP으로 받아도 줄바꿈이 바뀌지 않아야
+# cmd가 이름표(goto·call)를 제대로 찾는다.
+*.bat -text
+*.cmd -text
+# 저장소에 넣어 둔 화면 빌드 결과는 지문(SHA-256)을 확인하므로 줄바꿈을 바꾸지 않는다.
+deploy/prebuilt/** -text

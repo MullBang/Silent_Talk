@@ -1,8 +1,10 @@
 """시연 노트북 설치 (설치.bat이 Python 3.11로 실행한다. 인터넷은 처음 설치할 때 한 번만 필요하다).
 
 하는 일:
-  1. 파이썬 3.11(64비트)·Windows·Visual C++ 재배포 패키지(MSVCP140.dll) 확인
-  2. 묶음 파일 확인: 폴더 경로(영문), 가중치 SHA-256, 공식 코드 commit, 병실 명령 20개, 빌드한 화면
+  1. 파이썬 3.11(64비트)·Windows·Visual C++ 재배포 패키지(MSVCP140.dll) 확인. 재배포 패키지가 없으면 받아서
+     설치할지 묻는다.
+  2. 묶음 파일 확인: 폴더 경로(영문), 가중치 SHA-256, 공식 코드 commit, 병실 명령 20개, 빌드한 화면.
+     깃허브에서 받은 폴더처럼 공식 코드·가중치·화면이 빠져 있으면 먼저 받아 채운다(deploy/fetch_parts.py).
   3. 시연 프로그램이 켜져 있지 않은지 확인 (켜져 있으면 파일이 잠겨 설치가 깨진다)
   4. 그래픽카드 확인 → GPU판(cu128) 또는 CPU판 torch 선택 (세대 7.0 미만·CUDA 12.0 미만 드라이버는 CPU판)
   5. 할 일이 있으면 디스크 여유(같은 드라이브 기준 GPU판 16GB, CPU판 10GB)·인터넷 확인.
@@ -35,6 +37,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bundle_common as bc  # noqa: E402
+import fetch_parts  # noqa: E402
 
 TOTAL_STEPS = 11
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -359,8 +362,10 @@ def mark_cuda_fallback(spec: VenvSpec, reason: str) -> None:
     bc.save_json(marker, data)
 
 
-def check_python(log: Log) -> dict[str, Any]:
+def check_python(log: Log, assume_yes: bool = False) -> dict[str, Any]:
     """파이썬 3.11 64비트·Windows인지, Visual C++ 재배포 패키지가 있는지 확인한다.
+
+    재배포 패키지가 없으면 받아서 설치할지 묻고(assume_yes면 묻지 않고 설치), 설치한 뒤 다시 확인한다.
 
     Returns:
         {"vc_runtime": {...}} (check_vc_runtime 결과)
@@ -375,7 +380,12 @@ def check_python(log: Log) -> dict[str, Any]:
         raise bc.BundleError("64비트 파이썬이 필요합니다(지금은 32비트).", f"64-bit 설치 파일: {bc.PYTHON_DOWNLOAD_URL}")
     log.ok(f"파이썬 {version} 64비트 ({sys.executable})")
     log.info(bc.windows_name())
-    return {"vc_runtime": check_vc_runtime(log)}
+    try:
+        return {"vc_runtime": check_vc_runtime(log)}
+    except bc.BundleError:
+        if not fetch_parts.offer_vc_redist(log, assume_yes):
+            raise
+    return {"vc_runtime": {**check_vc_runtime(log), "installed_now": True}}
 
 
 def _file_version(path: str) -> tuple[int, int, int, int] | None:
@@ -454,8 +464,8 @@ def check_vc_runtime(log: Log) -> dict[str, Any]:
     return info
 
 
-def check_bundle(log: Log, allow_non_ascii: bool) -> dict[str, Any]:
-    """묶음 파일이 온전한지 확인한다."""
+def check_bundle(log: Log, allow_non_ascii: bool, skip_tunnel: bool = False) -> dict[str, Any]:
+    """묶음 파일이 온전한지 확인한다. 깃허브에서 받은 폴더처럼 빠진 것이 있으면 먼저 받아 채운다."""
     if not bc.is_ascii_path(bc.ROOT):
         message = (f"묶음 폴더 경로에 한글·특수문자가 있습니다: {bc.ROOT}. 입술 추출(mediapipe)이 이런 경로에서 "
                    "모델 파일을 열지 못할 수 있습니다.")
@@ -464,20 +474,28 @@ def check_bundle(log: Log, allow_non_ascii: bool) -> dict[str, Any]:
         log.warn(message)
     else:
         log.ok(f"묶음 위치: {bc.ROOT}")
+    parts = fetch_parts.ensure_parts(log, skip_tunnel)
+    if not parts["fetched"]:
+        log.info("받아 올 파일 없음 (공식 모델 코드·가중치·화면이 이미 있습니다).")
     required = [bc.BACKEND / "main.py", bc.WORKER_SCRIPT, bc.CORE_SCRIPT, bc.FRONTEND_DIST / "index.html",
                 bc.WARD_COMMANDS, bc.LOCK_SERVER, bc.LOCK_ROI, bc.LOCK_INFER, bc.UPSTREAM / "configs" / "v_inference.yaml"]
     missing = [str(p.relative_to(bc.ROOT)) for p in required if not p.is_file()]
     if missing:
         raise bc.BundleError("묶음에 필요한 파일이 없습니다: " + ", ".join(missing),
-                             "zip을 처음부터 다시 풀어 주세요(일부만 복사하면 이렇게 됩니다).")
+                             "zip을 처음부터 다시 풀어 주세요(일부만 복사하면 이렇게 됩니다). 깃허브에서 받았다면 "
+                             "저장소 전체를 다시 받아 주세요.")
     log.info("가중치 파일 지문(SHA-256)을 확인합니다 (약 300MB)...")
     model = bc.check_model_files()
     if not model["weights_ok"]:
         raise bc.BundleError("모델 가중치 파일이 없거나 원본과 다릅니다(SHA-256 불일치).",
-                             "개발 PC에서 받은 zip을 다시 복사해 풀어 주세요. 복사 중 손상됐을 수 있습니다.")
+                             "개발 PC에서 받은 zip을 다시 복사해 풀어 주세요. 복사 중 손상됐을 수 있습니다. 깃허브에서 "
+                             "받았다면 experiments/olkavs_official/weights/multiview_lip.pt 를 지우고 설치.bat을 다시 "
+                             "실행하면 새로 받습니다.")
     log.ok(f"가중치 SHA-256 일치 ({model['weights_sha256'][:16]}..., {model['weights_bytes'] / 1e6:.0f}MB)")
     if not model["upstream_ok"]:
-        raise bc.BundleError("공식 모델 코드(upstream)의 commit이 다릅니다.", "zip을 다시 풀어 주세요(.git 폴더 포함).")
+        raise bc.BundleError("공식 모델 코드(upstream)의 commit이 다릅니다.",
+                             "zip을 다시 풀어 주세요(.git 폴더 포함). 깃허브에서 받았다면 experiments/olkavs_official/"
+                             "upstream 폴더를 지우고 설치.bat을 다시 실행하면 새로 받습니다.")
     log.ok(f"공식 모델 코드 commit 일치 ({model['upstream_commit'][:12]})")
     try:
         ward = json.loads(bc.WARD_COMMANDS.read_text(encoding="utf-8"))
@@ -803,11 +821,11 @@ def run(args: argparse.Namespace) -> int:
     state: dict[str, Any] = {"ok": False}
     try:
         log.step(1, "파이썬·Visual C++ 재배포 패키지 확인")
-        state.update(check_python(log))
+        state.update(check_python(log, args.yes))
         state["python"] = sys.version.split()[0]
 
         log.step(2, "묶음 파일 확인")
-        state["model"] = check_bundle(log, args.allow_non_ascii_path)
+        state["model"] = check_bundle(log, args.allow_non_ascii_path, args.no_tunnel_program)
 
         log.step(3, "시연 프로그램이 꺼져 있는지 확인")
         check_not_running(log)
@@ -915,6 +933,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-non-ascii-path", action="store_true",
                         help="한글이 들어간 폴더 경로에서도 설치를 계속한다(권장하지 않음)")
     parser.add_argument("--skip-worker-test", action="store_true", help="마지막 워커 기동 확인을 건너뛴다")
+    parser.add_argument("--no-tunnel-program", action="store_true",
+                        help="터널 프로그램(cloudflared)이 없어도 받지 않는다(터널 방식만 못 쓴다)")
+    parser.add_argument("--yes", action="store_true",
+                        help="Visual C++ 재배포 패키지가 없을 때 묻지 않고 받아 설치한다")
     args = parser.parse_args(argv)
     try:
         return run(args)

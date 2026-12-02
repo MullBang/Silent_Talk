@@ -1,5 +1,26 @@
 # 립리딩 프로젝트 — 개발 규칙 (설계문서 완성본 기준)
 
+> **2026-12-02 깃허브에서 받은 폴더만으로 설치·실행되게 했다. `backend/`·기준값·`commands.json`·화면 코드는 그대로다.**
+> - **쓰는 법:** 저장소를 Download ZIP으로 받아 영문 경로에 풀고 `설치.bat` → `시연_실행.bat`. 저장소 맨 위에 `설치.bat`·`시연_*.bat` 7개를 두었다(`deploy/templates`와 같은 파일, 시험이 확인).
+> - **빠진 것 받기** (`deploy/fetch_parts.py`, `install.py` 2단계가 부른다. 묶음처럼 다 있으면 아무것도 받지 않는다):
+>   - 공식 모델 코드: `github.com/IIP-Sogang/olkavs-avspeech` 고정 commit zip. 파일 59개의 git 지문을 `deploy/upstream_tree.json`과 대조하고, commit 원문 하나를 넣은 작은 `.git`을 만든다(진짜 git과 대체 명령 모두 같은 commit을 낸다).
+>   - 모델 가중치: 공식 배포 Google Drive 파일(이어 받기, SHA-256 확인). 한도 초과 화면이 오면 손으로 받는 방법을 알린다.
+>   - 화면: `deploy/prebuilt/screen`·`screen-relay`(빌드 결과의 `index.html`·`assets`만 커밋) + `frontend/public` + npm 등록소의 MediaPipe wasm(sha512 확인)으로 `frontend/dist`·`dist-relay`를 만든다. 직접 빌드한 화면은 건드리지 않는다.
+>   - 병실 기준값: `deploy/prebuilt/ward_thresholds.json`(동결 파일에서 만든 값)을 `deploy/ward_thresholds.json`으로 복사한다.
+>   - 터널 프로그램: cloudflared 2026.11.2(SHA-256 확인). 못 받아도 설치는 계속한다(`--no-tunnel-program`으로 건너뜀).
+> - **파이썬·Visual C++:** `설치.bat`은 파이썬 3.11이 없으면 물어본 뒤 python.org 설치 파일을 받아(SHA-256 확인) 이 사용자 계정에 설치한다. `install.py` 1단계는 Visual C++ 재배포 패키지가 없으면 물어본 뒤 받아(Microsoft 서명 확인) 설치한다(`--yes`는 묻지 않음).
+> - **화면을 고친 뒤 할 일:** 커밋 → `py -3.11 deploy/build_prebuilt.py` → `deploy/prebuilt`도 커밋. 잊으면 `test_prebuilt_screens_match_frontend_source`가 실패한다(화면 원본 지문 비교, 줄바꿈 차이는 무시).
+> - **줄바꿈:** `.gitattributes`로 `.bat`·`.cmd`·`deploy/prebuilt`는 바꾸지 않고 저장한다(실행 파일은 CRLF 그대로). 전에는 저장소에 LF로 들어가 있어 Download ZIP으로 받으면 LF였다.
+> - **넣지 않은 것:** 가중치와 영상은 저장소·릴리스에 올리지 않는다(가중치는 공식 배포처에서 받는다). 점검용 예시 영상은 깃허브 경로에 없다.
+> - 안내는 [README](README.md) 맨 위와 [설치 안내](docs/시연노트북_설치안내_2026-11-10.md) 0절·11절에 있다.
+> - **검증:**
+>   - 자동 시험: 배포 97(새 시험 14), 거르기 서버 73, 화면 288.
+>   - 저장소 내용만 꺼낸 폴더(`git archive`, 938개 파일 18MB, 실행 파일 12개 모두 CRLF)에서 `설치.bat --device cpu`를 실제로 돌렸다. 공식 코드·가중치·MediaPipe 파일·터널 프로그램을 실제 배포처에서 받아 지문이 맞았고, 환경 3개 설치와 워커 기동 확인까지 통과했다(설치 후 2.9GB).
+>   - 받아서 만든 화면은 개발 PC 빌드와 같다(`models/NOTICE.txt` 줄바꿈만 다름). 공식 코드 59개는 40개가 같고 19개는 줄바꿈만 다르다. 진짜 git이 그 폴더에서 고정 commit을 낸다.
+>   - 그 폴더에서 `launch.py`(원래 서버): 준비 완료, 기준값 동결 값. `check.py`: 실패 0개, P01 예시 영상(임시 폴더에 둠) 문장 3/3 정답, 병실 처리 시간 중앙값 1.61초(CPU). `--mode filter`: 거르기 서버 표시와 중계 안내 확인. 중지 스크립트가 모두 껐다.
+>   - 파이썬이 없는 상황을 흉내 내(PATH를 줄임) `설치.bat`의 묻기·손으로 설치 안내 갈래와 설치 파일 지문 확인 줄을 확인했다.
+> - **확인하지 못한 것:** 깃허브 웹의 Download ZIP으로 받은 파일 그대로 설치하는 것(같은 내용의 `git archive`로 확인), 파이썬 설치 파일과 Visual C++ 설치 프로그램을 실제로 실행하는 것(이 PC에는 이미 있음), GPU판 설치, `.bat`을 직접 두 번 눌러 실행하는 것, Google Drive가 한도 초과 화면을 보낼 때의 실제 응답(가짜 응답으로 시험).
+
 > **2026-12-02 시연 노트북 묶음에 거르기 서버를 넣었다. `backend/`·기준값·`commands.json`은 그대로다.**
 > - **묶음 만들기** (`deploy/build_bundle.py`): `server/`를 함께 꺼내고(`ARCHIVE_PATHS`·`CODE_DIRS`), 다른 기기용 화면 `frontend/dist-relay`를 빌드한다(`build_relay_frontend`). 개발 PC의 `server/cloudflared.exe`가 있으면 복사하고 SHA-256을 `bundle_manifest.json`에 남긴다(`copy_cloudflared`, 빼려면 `--no-cloudflared`). 묶음은 약 370MB → 480MB.
 > - **노트북 실행 파일** (`deploy/templates/`): `시연_실행_거르기서버.bat`(`--mode filter`), `시연_실행_터널.bat`(`--mode tunnel`), `시연_실행_다른기기.bat`(`--mode lan`). `시연_실행.bat`은 그대로 원래 서버(`--mode normal`)다.
