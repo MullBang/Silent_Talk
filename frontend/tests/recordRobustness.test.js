@@ -12,7 +12,7 @@ import {
   cameraErrorType, cameraOpenErrorMessage, clientCameraError, isStreamLost, logCameraError,
 } from '../src/hooks/cameraErrors.js';
 import { attachPreviewStream } from '../src/hooks/useRecorder.js';
-import { blurAfterPointerClick, isPointerClick } from '../src/record/pointerFocus.js';
+import { blurAfterPointerClick, isPointerClick, needsFocusToUse } from '../src/record/pointerFocus.js';
 
 const src = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const httpError = (status, detail) => Object.assign(new Error(`Request failed with status code ${status}`), {
@@ -240,6 +240,68 @@ test('blurAfterPointerClick: 마우스 클릭 뒤 컨테이너 안 포커스만 
   const d = mk();
   blurAfterPointerClick({ detail: 1, currentTarget: d.container }, { doc: { activeElement: null }, schedule });
   assert.doesNotThrow(() => queue.shift()());
+});
+
+test('needsFocusToUse: 선택 상자·글자 입력칸은 포커스가 있어야 쓴다 (버튼·체크박스는 아님)', () => {
+  assert.equal(needsFocusToUse({ tagName: 'SELECT' }), true);
+  assert.equal(needsFocusToUse({ tagName: 'select' }), true);
+  assert.equal(needsFocusToUse({ tagName: 'TEXTAREA' }), true);
+  assert.equal(needsFocusToUse({ tagName: 'DIV', isContentEditable: true }), true);
+  assert.equal(needsFocusToUse({ tagName: 'INPUT', type: 'text' }), true);
+  assert.equal(needsFocusToUse({ tagName: 'INPUT', type: 'number' }), true);
+  assert.equal(needsFocusToUse({ tagName: 'INPUT' }), true, 'type이 없으면 글자 입력칸');
+  assert.equal(needsFocusToUse({ tagName: 'INPUT', type: 'checkbox' }), false);
+  assert.equal(needsFocusToUse({ tagName: 'INPUT', type: 'radio' }), false);
+  assert.equal(needsFocusToUse({ tagName: 'BUTTON' }), false);
+  assert.equal(needsFocusToUse({ tagName: 'SUMMARY' }), false);
+  assert.equal(needsFocusToUse(null), false);
+  assert.equal(needsFocusToUse({}), false);
+});
+
+test('blurAfterPointerClick: 선택 상자는 누른 직후 풀지 않고(목록이 닫히지 않게) 마우스로 고른 뒤에 푼다, 입력칸은 풀지 않는다', () => {
+  const queue = [];
+  const schedule = (fn) => queue.push(fn);
+  const mkEl = (tagName, extra = {}) => {
+    const listeners = {};
+    return {
+      tagName, blurred: 0, dataset: {}, ...extra,
+      blur() { this.blurred += 1; },
+      addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
+      fire(type) { (listeners[type] || []).forEach((fn) => fn({ type })); },
+      count(type) { return (listeners[type] || []).length; },
+    };
+  };
+
+  const select = mkEl('SELECT');
+  const container = { contains: (n) => n === select };
+  blurAfterPointerClick({ detail: 1, currentTarget: container }, { doc: { activeElement: select }, schedule });
+  queue.shift()();
+  assert.equal(select.blurred, 0, '누른 직후에는 포커스를 풀지 않는다 (펼친 목록 유지)');
+  select.fire('change');
+  assert.equal(select.blurred, 1, '마우스로 항목을 고르면 푼다');
+
+  // 여러 번 눌러도 듣는 함수는 한 번만 건다
+  blurAfterPointerClick({ detail: 1, currentTarget: container }, { doc: { activeElement: select }, schedule });
+  queue.shift()();
+  assert.equal(select.count('change'), 1);
+
+  // 키보드로 고르면(화살표 키) 포커스를 그대로 둔다
+  select.fire('keydown');
+  select.fire('change');
+  assert.equal(select.blurred, 1);
+  select.fire('pointerdown');
+  select.fire('change');
+  assert.equal(select.blurred, 2, '다시 마우스로 고르면 푼다');
+
+  const input = mkEl('INPUT', { type: 'text' });
+  blurAfterPointerClick({ detail: 1, currentTarget: { contains: (n) => n === input } }, { doc: { activeElement: input }, schedule });
+  queue.shift()();
+  assert.equal(input.blurred, 0, '글자 입력칸은 풀지 않는다 (글자를 칠 수 있게)');
+
+  const checkbox = mkEl('INPUT', { type: 'checkbox' });
+  blurAfterPointerClick({ detail: 1, currentTarget: { contains: (n) => n === checkbox } }, { doc: { activeElement: checkbox }, schedule });
+  queue.shift()();
+  assert.equal(checkbox.blurred, 1, '체크박스는 전처럼 푼다');
 });
 
 test('RecordPage 소스 계약: 녹화 길이 버튼·카운트다운 체크박스·지정 문장 목록은 마우스 클릭 뒤 포커스 해제', () => {
