@@ -308,6 +308,8 @@ def print_nurse_urls(mode: str, wait: float = NURSE_URL_WAIT_SEC) -> None:
     if mode == "tunnel":
         print(f"  [주의] 터널 주소를 아직 받지 못했습니다. '{SERVER_TITLE}' 창에 주소 또는 오류가 찍힙니다. "
               "간호사 화면의 '시연 도구'에서도 볼 수 있습니다.")
+        print("         '429'가 보이면 Cloudflare가 요청을 잠시 막은 것입니다. 서버가 2분 뒤부터 자동으로 다시 시도하니 "
+              "서버 창을 끄지 말고 그대로 두세요.")
         if not bc.CLOUDFLARED.is_file():
             print("         이 묶음에는 터널 프로그램(server 폴더의 cloudflared.exe)이 없습니다. 설치 안내의 '터널 프로그램'을 보고 "
                   "넣은 뒤 시연_중지.bat, 시연_실행_터널.bat 순서로 다시 실행하세요.")
