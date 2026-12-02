@@ -594,16 +594,11 @@ def check_space_and_internet(log: Log, need_install: bool, flavor: str = bc.CPU_
         targets = ["https://pypi.org/simple/pip/", "https://files.pythonhosted.org/",
                    "https://download.pytorch.org/whl/cpu/torch/"]
         for url in targets:
-            try:
-                request = urllib.request.Request(url, method="HEAD")
-                with urllib.request.urlopen(request, timeout=15):  # noqa: S310 - 고정된 패키지 저장소 주소
-                    pass
-            except urllib.error.HTTPError:
-                pass  # 응답이 왔으면 연결은 된다
-            except (urllib.error.URLError, OSError, ValueError) as exc:
-                raise bc.BundleError(f"인터넷에 연결되지 않았습니다 ({url}: {getattr(exc, 'reason', exc)}).",
+            ok, reason = fetch_parts.reachable(url)  # 응답이 오면 연결은 된다 (파이썬으로 안 되면 curl로 한 번 더 본다)
+            if not ok:
+                raise bc.BundleError(f"인터넷에 연결되지 않았습니다 ({url}: {reason}).",
                                      "설치할 때 한 번은 인터넷이 필요합니다. Wi-Fi를 연결한 뒤 설치.bat을 다시 실행하세요. "
-                                     "학교·회사 망에서 막히면 휴대폰 테더링으로 해 보세요.") from exc
+                                     "학교·회사 망에서 막히면 휴대폰 테더링으로 해 보세요.")
         state["online"] = True
         log.ok("인터넷 연결 확인 (pypi.org, download.pytorch.org)")
 

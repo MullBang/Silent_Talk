@@ -8,13 +8,14 @@
 >   - 화면: `deploy/prebuilt/screen`·`screen-relay`(빌드 결과의 `index.html`·`assets`만 커밋) + `frontend/public` + npm 등록소의 MediaPipe wasm(sha512 확인)으로 `frontend/dist`·`dist-relay`를 만든다. 직접 빌드한 화면은 건드리지 않는다.
 >   - 병실 기준값: `deploy/prebuilt/ward_thresholds.json`(동결 파일에서 만든 값)을 `deploy/ward_thresholds.json`으로 복사한다.
 >   - 터널 프로그램: cloudflared 2026.11.2(SHA-256 확인). 못 받아도 설치는 계속한다(`--no-tunnel-program`으로 건너뜀).
+> - **받기가 막힐 때** (2026-12-02 추가, 다른 노트북에서 "공식 모델 코드: 받다가 끊겼습니다"가 반복됐다. 까닭 글자는 받지 못했다): 파이썬으로 받지 못하면 Windows에 들어 있는 `curl.exe`로 한 번 더 받는다(`fetch_parts.download` → `curl_download`, Windows 인증서 저장소·프록시 설정 사용). 인증서 확인 오류는 다시 시도하지 않고 바로 넘어간다. 5단계 인터넷 확인도 같은 방식이다(`reachable`). 파이썬 연결을 인증서 오류로 막아 놓고 실제 깃허브·npm·구글 드라이브에서 curl로 받아지는 것을 확인했다. 그 노트북에서 다시 해 본 결과는 아직 없다.
 > - **파이썬·Visual C++:** `설치.bat`은 파이썬 3.11이 없으면 물어본 뒤 python.org 설치 파일을 받아(SHA-256 확인) 이 사용자 계정에 설치한다. `install.py` 1단계는 Visual C++ 재배포 패키지가 없으면 물어본 뒤 받아(Microsoft 서명 확인) 설치한다(`--yes`는 묻지 않음).
 > - **화면을 고친 뒤 할 일:** 커밋 → `py -3.11 deploy/build_prebuilt.py` → `deploy/prebuilt`도 커밋. 잊으면 `test_prebuilt_screens_match_frontend_source`가 실패한다(화면 원본 지문 비교, 줄바꿈 차이는 무시).
 > - **줄바꿈:** `.gitattributes`로 `.bat`·`.cmd`·`deploy/prebuilt`는 바꾸지 않고 저장한다(실행 파일은 CRLF 그대로). 전에는 저장소에 LF로 들어가 있어 Download ZIP으로 받으면 LF였다.
 > - **넣지 않은 것:** 가중치와 영상은 저장소·릴리스에 올리지 않는다(가중치는 공식 배포처에서 받는다). 점검용 예시 영상은 깃허브 경로에 없다.
 > - 안내는 [README](README.md) 맨 위와 [설치 안내](docs/시연노트북_설치안내_2026-11-10.md) 0절·11절에 있다.
 > - **검증:**
->   - 자동 시험: 배포 97(새 시험 14), 거르기 서버 73, 화면 288.
+>   - 자동 시험: 배포 99(새 시험 16), 거르기 서버 73, 화면 288.
 >   - 저장소 내용만 꺼낸 폴더(`git archive`, 938개 파일 18MB, 실행 파일 12개 모두 CRLF)에서 `설치.bat --device cpu`를 실제로 돌렸다. 공식 코드·가중치·MediaPipe 파일·터널 프로그램을 실제 배포처에서 받아 지문이 맞았고, 환경 3개 설치와 워커 기동 확인까지 통과했다(설치 후 2.9GB).
 >   - 받아서 만든 화면은 개발 PC 빌드와 같다(`models/NOTICE.txt` 줄바꿈만 다름). 공식 코드 59개는 40개가 같고 19개는 줄바꿈만 다르다. 진짜 git이 그 폴더에서 고정 commit을 낸다.
 >   - 그 폴더에서 `launch.py`(원래 서버): 준비 완료, 기준값 동결 값. `check.py`: 실패 0개, P01 예시 영상(임시 폴더에 둠) 문장 3/3 정답, 병실 처리 시간 중앙값 1.61초(CPU). `--mode filter`: 거르기 서버 표시와 중계 안내 확인. 중지 스크립트가 모두 껐다.

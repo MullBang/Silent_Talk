@@ -13,6 +13,8 @@
   5. 터널 프로그램   server/cloudflared.exe ← github.com/cloudflare/cloudflared 배포판 (못 받아도 터널 방식만 못 쓴다)
 
 받은 파일은 지문이 맞을 때만 제자리에 둔다. 받다가 끊기면 다시 실행할 때 이어서 받는다(deploy/runtime/downloads).
+파이썬으로 받지 못하면(새 Windows에 인증서가 아직 없을 때, 보안 프로그램이 파이썬 연결을 막을 때 등) Windows에
+들어 있는 curl.exe로 다시 받는다.
 표준 라이브러리만 쓴다(설치 전 시스템 파이썬으로 돈다).
 """
 from __future__ import annotations
@@ -24,6 +26,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -172,8 +175,107 @@ def _open(url: str, offset: int, timeout: float) -> Any:
     return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)  # noqa: S310
 
 
+class DiskFull(bc.BundleError):
+    """받다가 디스크가 가득 찼다 (다른 방법으로 다시 받아도 소용없다)."""
+
+
+def is_certificate_problem(exc: BaseException) -> bool:
+    """HTTPS 인증서를 확인하지 못한 오류인지. 새로 설치한 Windows에서는 필요한 루트 인증서가 아직 없을 수 있다
+    (브라우저나 Windows 프로그램이 처음 접속할 때 내려받는다. 파이썬은 내려받지 않는다)."""
+    reason = getattr(exc, "reason", exc)
+    return isinstance(reason, ssl.SSLCertVerificationError) or "CERTIFICATE_VERIFY_FAILED" in f"{exc} {reason}"
+
+
+def curl_path() -> str | None:
+    """Windows에 들어 있는 curl.exe (Windows 10 1803부터). 없으면 PATH에서 찾고, 그래도 없으면 None."""
+    try:
+        builtin = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "curl.exe"
+        if builtin.is_file():
+            return str(builtin)
+    except OSError:
+        pass
+    return shutil.which("curl.exe") or shutil.which("curl")
+
+
+def _run_curl(curl: str, args: list[str], url: str, limit: float) -> subprocess.CompletedProcess:
+    """curl을 한 번 돌린다. 오래된 curl이 모르는 옵션은 빼고 다시 돌린다."""
+    base = [curl, "--location", "--fail", "--silent", "--show-error", "--retry", "3", "--retry-delay", "3",
+            "--connect-timeout", "30", "--user-agent", USER_AGENT, "--write-out", "%{content_type}"]
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    done = subprocess.run([*base, "--ssl-revoke-best-effort", *args, url], capture_output=True, text=True,
+                          errors="replace", timeout=limit, creationflags=flags)
+    if done.returncode == 2:  # 옵션을 모르는 옛 curl
+        done = subprocess.run([*base, *args, url], capture_output=True, text=True, errors="replace", timeout=limit,
+                              creationflags=flags)
+    return done
+
+
+def curl_download(url: str, part: Path, label: str, log: Any, expected_bytes: int | None = None,
+                  reject_html: bool = False, limit: float = 3600.0) -> Path:
+    """Windows에 들어 있는 curl.exe로 받는다 (Windows 인증서 저장소와 Windows 프록시 설정을 쓴다).
+
+    Raises:
+        BundleError: curl이 없거나 받지 못했을 때.
+        HtmlReply: reject_html이고 웹 페이지가 왔을 때.
+    """
+    curl = curl_path()
+    if not curl:
+        raise bc.BundleError("curl.exe를 찾지 못했습니다.")
+    try:
+        resume = expected_bytes is not None and part.is_file() and 0 < part.stat().st_size < expected_bytes
+        if not resume:
+            _remove(part)
+        done = _run_curl(curl, ["--output", str(part), *(["--continue-at", "-"] if resume else [])], url, limit)
+        if done.returncode != 0 and resume:  # 이어 받기가 안 되면 처음부터
+            _remove(part)
+            done = _run_curl(curl, ["--output", str(part)], url, limit)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise bc.BundleError(f"curl 실행 실패: {type(exc).__name__}: {exc}"[:200]) from exc
+    if done.returncode != 0 or not part.is_file():
+        text = (done.stderr or "").strip().splitlines()
+        raise bc.BundleError(f"curl 종료 코드 {done.returncode}: {text[-1] if text else ''}"[:240])
+    if reject_html and (done.stdout or "").strip().lower().startswith("text/html"):
+        try:
+            body = part.read_bytes()[:400_000].decode("utf-8", errors="replace")
+        except OSError:
+            body = ""
+        _remove(part)
+        raise HtmlReply(body)
+    if expected_bytes is not None and part.stat().st_size != expected_bytes:
+        size = part.stat().st_size
+        if size > expected_bytes:
+            _remove(part)
+        raise bc.BundleError(f"크기가 다릅니다({size} / {expected_bytes}바이트)")
+    return part
+
+
 def download(url: str, part: Path, label: str, log: Any, expected_bytes: int | None = None, reject_html: bool = False,
              attempts: int = 5, timeout: float = 60.0) -> Path:
+    """파일을 part 경로에 받는다. 파이썬으로 받지 못하면 Windows에 들어 있는 curl.exe로 한 번 더 받는다.
+
+    인자와 돌려주는 값은 download_with_python과 같다.
+
+    Raises:
+        BundleError: 두 방법 모두 받지 못했을 때. 까닭을 둘 다 적는다.
+        HtmlReply: reject_html이고 웹 페이지가 왔을 때.
+    """
+    try:
+        return download_with_python(url, part, label, log, expected_bytes, reject_html, attempts, timeout)
+    except DiskFull:
+        raise
+    except bc.BundleError as first:
+        if not curl_path():
+            raise
+        log.info(f"{label}: 파이썬으로 받지 못했습니다. Windows에 들어 있는 curl로 다시 받습니다 "
+                 "(진행 표시 없이 몇 분 걸릴 수 있습니다)...")
+        try:
+            return curl_download(url, part, label, log, expected_bytes, reject_html)
+        except bc.BundleError as second:
+            raise bc.BundleError(f"{first.message} / curl로도 받지 못했습니다: {second.message}", first.hint) from second
+
+
+def download_with_python(url: str, part: Path, label: str, log: Any, expected_bytes: int | None = None,
+                         reject_html: bool = False, attempts: int = 5, timeout: float = 60.0) -> Path:
     """파일을 part 경로에 받는다. 받다 만 파일이 있으면 이어서 받고, 끊기면 몇 번 다시 시도한다.
 
     Args:
@@ -249,12 +351,46 @@ def download(url: str, part: Path, label: str, log: Any, expected_bytes: int | N
         except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError, OSError) as exc:
             last = f"{type(exc).__name__}: {exc}"[:200]
             if bc.text_mentions_disk_full(last):
-                raise bc.BundleError(f"{label}을(를) 받다가 디스크가 가득 찼습니다.", "공간을 비운 뒤 다시 실행하세요.") from exc
+                raise DiskFull(f"{label}을(를) 받다가 디스크가 가득 찼습니다.", "공간을 비운 뒤 다시 실행하세요.") from exc
+            if is_certificate_problem(exc):
+                last = "HTTPS 인증서를 확인하지 못했습니다(" + last + ")"
+                break  # 다시 해도 같다. 부르는 쪽이 curl로 받는다
             if attempt < attempts:
                 log.info(f"{label}: 받다가 끊겼습니다({last}). 잠시 뒤 이어서 받습니다 ({attempt}/{attempts}).")
                 time.sleep(min(3.0 * attempt, 12.0))
     raise bc.BundleError(f"{label}을(를) 받지 못했습니다: {last}",
-                         "인터넷 연결(와이파이·보안 프로그램·프록시)을 확인하고 설치.bat을 다시 실행하세요. 받은 데까지는 이어서 받습니다.")
+                         "인터넷 연결(와이파이·보안 프로그램·프록시)을 확인하고 설치.bat을 다시 실행하세요. 받은 데까지는 이어서 "
+                         "받습니다. 학교·회사 망에서 막히면 휴대폰 테더링으로 해 보세요.")
+
+
+def reachable(url: str, timeout: float = 15.0) -> tuple[bool, str]:
+    """주소에 닿는지 (응답이 오면 닿는 것이다). 파이썬으로 안 되면 curl로 한 번 더 본다.
+
+    Returns:
+        (닿는지, 안 닿을 때의 까닭)
+    """
+    reason = ""
+    try:
+        request = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=timeout):  # noqa: S310 - 부르는 쪽이 정한 고정 주소
+            return True, ""
+    except urllib.error.HTTPError:
+        return True, ""
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
+        reason = str(getattr(exc, "reason", exc))[:200]
+    curl = curl_path()
+    if curl:
+        try:
+            done = subprocess.run([curl, "--head", "--silent", "--location", "--connect-timeout", str(int(timeout)),
+                                   "--max-time", str(int(timeout * 2)), "--output", os.devnull,
+                                   "--write-out", "%{http_code}", "--user-agent", USER_AGENT, url],
+                                  capture_output=True, text=True, errors="replace", timeout=timeout * 3,
+                                  creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if done.returncode == 0 and (done.stdout or "").strip().isdigit() and (done.stdout or "").strip() != "000":
+                return True, ""
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return False, reason
 
 
 def _remove(path: Path) -> None:

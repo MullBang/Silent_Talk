@@ -1279,3 +1279,92 @@ def test_vc_redist_offer_needs_consent_and_microsoft_signature(monkeypatch: pyte
     assert fetch_parts.offer_vc_redist(_Log()) is False and not ran, "서명을 확인하지 못한 파일은 실행하지 않는다"
     assert install.check_python.__defaults__ == (False,)
 
+
+def test_download_falls_back_to_windows_curl(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """파이썬 연결이 막힌 노트북(새 Windows의 인증서 문제 등)에서는 Windows에 들어 있는 curl로 받는다."""
+    import http.server  # noqa: PLC0415
+    import ssl  # noqa: PLC0415
+
+    if not fetch_parts.curl_path():
+        pytest.skip("curl.exe가 없는 PC")
+    payload = bytes(range(256)) * 20
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:  # noqa: N802
+            page = self.path == "/page"
+            body = b"<html>quota</html>" if page else payload
+            asked = self.headers.get("Range")
+            start = int(asked.split("=")[1].rstrip("-")) if asked and not page else 0
+            self.send_response(206 if start else 200)
+            if start:
+                self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+            self.send_header("Content-Type", "text/html; charset=utf-8" if page else "application/octet-stream")
+            self.send_header("Content-Length", str(len(body) - start))
+            self.end_headers()
+            self.wfile.write(body[start:])
+
+        def log_message(self, *args: object) -> None:
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    opened: list[str] = []
+
+    def no_certificate(url: str, offset: int, timeout: float) -> object:
+        opened.append(url)
+        raise urllib.error.URLError(ssl.SSLCertVerificationError(1, "[SSL: CERTIFICATE_VERIFY_FAILED] unable to get "
+                                                                    "local issuer certificate"))
+
+    monkeypatch.setattr(fetch_parts, "_open", no_certificate)
+    monkeypatch.setattr(fetch_parts.time, "sleep", lambda seconds: None)
+    try:
+        log = _Log()
+        part = tmp_path / "dl" / "file.part"
+        assert fetch_parts.download(base + "/file", part, "시험", log, expected_bytes=len(payload)) == part
+        assert part.read_bytes() == payload
+        assert len(opened) == 1, "인증서 문제는 다시 해도 같으므로 바로 curl로 넘어간다"
+        assert any("curl" in line for line in log.lines)
+        half = tmp_path / "dl" / "half.part"
+        half.write_bytes(payload[:700])
+        fetch_parts.download(base + "/file", half, "시험", _Log(), expected_bytes=len(payload))
+        assert half.read_bytes() == payload, "curl도 받다 만 데부터 이어서 받는다"
+        with pytest.raises(fetch_parts.HtmlReply) as page:
+            fetch_parts.download(base + "/page", tmp_path / "dl" / "page.part", "시험", _Log(), reject_html=True)
+        assert "quota" in page.value.body and not (tmp_path / "dl" / "page.part").exists()
+        server.shutdown()
+        server.server_close()
+        with pytest.raises(bc.BundleError) as caught:
+            fetch_parts.download(base + "/file", tmp_path / "dl" / "gone.part", "시험", _Log(), attempts=1)
+        assert "인증서" in caught.value.message and "curl로도 받지 못했습니다" in caught.value.message
+        assert "테더링" in caught.value.hint
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_download_python_errors_and_disk_full(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import ssl  # noqa: PLC0415
+
+    assert fetch_parts.is_certificate_problem(urllib.error.URLError(ssl.SSLCertVerificationError(1, "x")))
+    assert fetch_parts.is_certificate_problem(OSError("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"))
+    assert not fetch_parts.is_certificate_problem(urllib.error.URLError(TimeoutError("timed out")))
+    used: list[str] = []
+    monkeypatch.setattr(fetch_parts, "curl_download", lambda *args, **kwargs: used.append("curl"))
+
+    def full(url: str, offset: int, timeout: float) -> object:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(fetch_parts, "_open", full)
+    with pytest.raises(fetch_parts.DiskFull):
+        fetch_parts.download("http://127.0.0.1:9/x", tmp_path / "x.part", "시험", _Log())
+    assert not used, "디스크가 찼을 때는 다른 방법으로 다시 받지 않는다"
+    monkeypatch.setattr(fetch_parts, "curl_path", lambda: None)
+    monkeypatch.setattr(fetch_parts, "_open", lambda url, offset, timeout: (_ for _ in ()).throw(TimeoutError("timed out")))
+    monkeypatch.setattr(fetch_parts.time, "sleep", lambda seconds: None)
+    log = _Log()
+    with pytest.raises(bc.BundleError) as caught:
+        fetch_parts.download("http://127.0.0.1:9/x", tmp_path / "y.part", "시험", log, attempts=3)
+    assert "TimeoutError" in caught.value.message and sum("끊겼습니다" in line for line in log.lines) == 2
+    assert "fetch_parts.reachable(url)" in (DEPLOY / "install.py").read_text(encoding="utf-8")
+
