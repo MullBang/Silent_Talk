@@ -2,6 +2,7 @@
 // 업로드·녹화·촬영 같은 다른 화면은 이 틀을 쓰지 않는다. 버튼 묶음(nav)만 data-no-switch로 덮어 버튼 조작이 스위치 누름으로 잡히지 않게 하고,
 // 이름 부분을 누르는 것은 환자 화면에서 스위치 누름으로 친다.
 // 등록 화면이 녹화·저장 중이면 'ward-ui-navigation-lock' 이벤트로 알려 오고, 그동안 다른 화면 열기 버튼을 막는다.
+// 환자 화면은 녹화·확인·선택 중이거나 확인 안 된 긴급 알림이 있으면 'ward-ui-home-lock'으로 알려 오고, 그동안 '처음 화면'만 막는다.
 
 import React, { useEffect, useLayoutEffect, useState } from 'react';
 
@@ -12,6 +13,8 @@ import './ui.css';
 const VIEW_LABELS = Object.freeze({ ward: '환자 화면', nurse: '간호사 화면', enroll: '입 모양 등록', lists: '내 목록 관리' });
 /** 등록 화면이 화면 이동을 막고 있음을 알리는 이벤트 이름. */
 export const NAVIGATION_LOCK_EVENT = 'ward-ui-navigation-lock';
+/** 환자 화면이 '처음 화면' 버튼만 막고 있음을 알리는 이벤트 이름. detail: {locked:boolean, reason:string}. */
+export const HOME_LOCK_EVENT = 'ward-ui-home-lock';
 /** 환자 화면이 '크게 보기'(머리띠 숨김)·어두운 화면을 알리는 이벤트 이름. detail: {focus:boolean, dark:boolean}. */
 export const PATIENT_MODE_EVENT = 'ward-ui-patient-mode';
 
@@ -55,6 +58,7 @@ function goHome() {
  */
 export default function WardShell({ view, children }) {
   const [lock, setLock] = useState({ locked: false, reason: '' });
+  const [homeLock, setHomeLock] = useState({ locked: false, reason: '' });
   const [mode, setMode] = useState({ focus: false, dark: false });
 
   // 듣기는 useLayoutEffect로 먼저 건다: 환자 화면(자식)의 useEffect가 첫 화면에서 보내는 알림(어두운 화면 등)을 놓치지 않게.
@@ -63,24 +67,33 @@ export default function WardShell({ view, children }) {
       const detail = event?.detail || {};
       setLock({ locked: detail.locked === true, reason: String(detail.reason || '') });
     };
+    const onHomeLock = (event) => {
+      const detail = event?.detail || {};
+      setHomeLock({ locked: detail.locked === true, reason: String(detail.reason || '') });
+    };
     const onMode = (event) => {
       const detail = event?.detail || {};
       setMode({ focus: detail.focus === true, dark: detail.dark === true });
     };
     window.addEventListener(NAVIGATION_LOCK_EVENT, onLock);
+    window.addEventListener(HOME_LOCK_EVENT, onHomeLock);
     window.addEventListener(PATIENT_MODE_EVENT, onMode);
     return () => {
       window.removeEventListener(NAVIGATION_LOCK_EVENT, onLock);
+      window.removeEventListener(HOME_LOCK_EVENT, onHomeLock);
       window.removeEventListener(PATIENT_MODE_EVENT, onMode);
     };
   }, []);
-  // 화면이 바뀌면 이전 화면의 막음을 풀어 둔다 (등록 화면은 내릴 때도 풀어 준다).
+  // 화면이 바뀌면 이전 화면의 막음을 풀어 둔다 (등록·환자 화면은 내릴 때도 풀어 준다).
   useEffect(() => {
     setLock({ locked: false, reason: '' });
+    setHomeLock({ locked: false, reason: '' });
     if (view !== 'ward') setMode({ focus: false, dark: false });
   }, [view]);
 
   const otherHash = view === 'nurse' ? '#ward' : '#nurse';
+  const homeBlocked = lock.locked || homeLock.locked;
+  const homeReason = lock.locked ? lock.reason : homeLock.reason;
   return (
     <div className={`ward-app${mode.focus ? ' is-focus' : ''}${mode.dark ? ' is-dark' : ''}`}>
       <div className="app-bar">
@@ -95,9 +108,10 @@ export default function WardShell({ view, children }) {
         {/* 마우스로 누른 버튼의 포커스를 풀어 준다: 남아 있으면 뒤이은 스위치(키) 누름이 그 버튼으로 가서 긴급 호출 3번 누르기도 막힌다. */}
         <nav aria-label="다른 시연 화면 열기" title={lock.locked ? lock.reason : undefined} data-no-switch onClick={blurAfterPointerClick}>
           <span className="app-current">{VIEW_LABELS[view] || ''}</span>
-          {/* 환자·간호사 화면에는 두지 않는다: 잘못 눌러 요청을 보내거나 받는 화면을 벗어나지 않게. */}
-          {(view === 'enroll' || view === 'lists') && (
-            <button type="button" disabled={lock.locked} onClick={goHome}>처음 화면</button>
+          {/* 간호사 화면에는 두지 않는다: 잘못 눌러 요청을 받는 화면을 벗어나지 않게. 환자 화면은 진행 중인 요청이 있으면 막는다(HOME_LOCK_EVENT). */}
+          {(view === 'ward' || view === 'enroll' || view === 'lists') && (
+            <button type="button" disabled={homeBlocked} title={homeBlocked && homeReason ? homeReason : undefined}
+              onClick={goHome}>처음 화면</button>
           )}
           <button type="button" disabled={lock.locked} onClick={() => openInNewTab(otherHash)}>
             {view === 'nurse' ? '환자 화면 열기' : '간호사 화면 열기'} <span aria-hidden="true">↗</span>

@@ -105,6 +105,8 @@ export const WARD_TEXT = Object.freeze({
   listsBusy: '진행 중인 녹화·확인·선택이 끝난 뒤 목록 관리 화면을 열 수 있어요',
   listsAlarmOpen: '확인하지 않은 긴급 알림이 있어요. 간호사 화면에서 확인한 뒤 목록 관리 화면을 열 수 있어요',
   listSwitchBusy: '진행 중인 녹화·확인·선택이 끝난 뒤 명령 목록을 바꿀 수 있어요',
+  homeBusy: '진행 중인 녹화·확인·선택이 끝난 뒤 처음 화면으로 갈 수 있어요',
+  homeAlarmOpen: '확인하지 않은 긴급 알림이 있어요. 간호사 화면에서 확인한 뒤 처음 화면으로 갈 수 있어요',
   listLoading: '내 목록을 불러오는 중이에요',
   listBlocked: '입 읽기 녹화를 쓸 수 없어요',
   listBlockedSub: '스위치 3번 = 긴급 호출은 됩니다 · 설정에서 명령 목록을 확인해 주세요',
@@ -911,6 +913,23 @@ export function listsOpenBlockReason(s) {
     return null;
   } catch {
     return WARD_TEXT.listsBusy;
+  }
+}
+
+/**
+ * 환자 화면에서 처음 화면(해시 없음)으로 지금 가면 안 되는 이유. 가도 되면 null (등록 화면과 같은 조건).
+ * 화면을 떠나면 진행 중인 녹화·확인 카운트다운·선택이 사라지고, 확인하지 않은 긴급 표시도 다시 열 때 사라진다.
+ * @param {object} s 상태.
+ * @returns {string|null}
+ */
+export function homeOpenBlockReason(s) {
+  try {
+    if (!s) return null;
+    if (s.phase !== 'idle') return WARD_TEXT.homeBusy;
+    if (latestOpenAlarm(s)) return WARD_TEXT.homeAlarmOpen;
+    return null;
+  } catch {
+    return WARD_TEXT.homeBusy;
   }
 }
 

@@ -20,7 +20,7 @@ import PhrasePanel from '../ward/PhrasePanel';
 import RoomPanel from '../ward/RoomPanel';
 import { AlertIcon, CheckIcon, RetryIcon } from '../ward/WardIcons';
 import WardSettingsPanel from '../ward/WardSettingsPanel';
-import { PATIENT_MODE_EVENT } from '../ward/WardShell';
+import { BEFORE_LEAVE_EVENT, HOME_LOCK_EVENT, PATIENT_MODE_EVENT } from '../ward/WardShell';
 import { ROOM_HEARTBEAT_MS, openWardChannel } from '../ward/wardChannel';
 import { probeRelay, readRelayCode, relayInfoBase, relayNotice, relayUrl } from '../ward/wardRelay';
 import { buildCommandIndex, emptyListIndex } from '../ward/wardCommands';
@@ -30,7 +30,8 @@ import {
   LISTS_TEXT, listBannerText, listLoadErrorMessage, listLoadOutcome, resultsFromOtherListVersion,
 } from '../ward/wardLists';
 import {
-  PHASE_LABELS, WARD_TEXT, createWardState, enrollOpenBlockReason, listSwitchBlockReason, listsOpenBlockReason, scanDeadline,
+  PHASE_LABELS, WARD_TEXT, createWardState, enrollOpenBlockReason, homeOpenBlockReason, listSwitchBlockReason, listsOpenBlockReason,
+  scanDeadline,
   scanItemKey, scanToken, stepWard, wardView,
 } from '../ward/wardMachine';
 import { practiceResults } from '../ward/wardPractice';
@@ -633,6 +634,22 @@ export default function WardPage() {
     announce({ focus, dark });
     return () => announce({ focus: false, dark: false });
   }, [focus, dark]);
+
+  // 머리띠의 '처음 화면': 진행 중인 녹화·확인·선택이나 확인 안 된 긴급 알림이 있으면 막는다(등록 화면 열기와 같은 조건).
+  const homeBlocked = homeOpenBlockReason(machine);
+  useEffect(() => {
+    const announce = (detail) => window.dispatchEvent(new CustomEvent(HOME_LOCK_EVENT, { detail }));
+    announce({ locked: !!homeBlocked, reason: homeBlocked || '' });
+    return () => announce({ locked: false, reason: '' });
+  }, [homeBlocked]);
+  // 누른 순간에 다시 본다: 버튼이 아직 막히기 전에 스위치로 녹화가 시작됐을 수 있다.
+  useEffect(() => {
+    const onBeforeLeave = (e) => {
+      if (homeOpenBlockReason(machineRef.current)) e.preventDefault();
+    };
+    window.addEventListener(BEFORE_LEAVE_EVENT, onBeforeLeave);
+    return () => window.removeEventListener(BEFORE_LEAVE_EVENT, onBeforeLeave);
+  }, []);
 
   // 브라우저 전체 화면에서 Esc 등으로 나오면 크게 보기도 끈다.
   useEffect(() => {
