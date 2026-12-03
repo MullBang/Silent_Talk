@@ -1,5 +1,20 @@
 # 립리딩 프로젝트 — 개발 규칙 (설계문서 완성본 기준)
 
+> **2026-12-03 환자 화면 머리띠에 '처음 화면' 버튼을 넣었다. 판정·기준값·서버·`commands.json`은 그대로다.**
+> - **보이는 곳:** `WardShell.jsx`가 환자(#ward, 연습 모드 포함)·등록·목록 화면에 둔다. 간호사 화면에는 여전히 없다(받는 화면을 벗어나지 않게). 크게 보기에서는 머리띠째 숨는다.
+> - **막는 때:** `homeOpenBlockReason`(`wardMachine.js`, 등록 화면 열기와 같은 조건): 대기(idle)가 아니면(녹화·분석·보내기 전 확인·선택) `WARD_TEXT.homeBusy`, 확인 안 된 긴급 카드가 있으면 `homeAlarmOpen`. 환자 화면이 `HOME_LOCK_EVENT`('ward-ui-home-lock')로 알리면 머리띠가 이 버튼만 막고 까닭을 title로 보인다(간호사·연습 화면 열기 버튼은 막지 않는다). 누른 순간에도 `BEFORE_LEAVE_EVENT`에서 `machineRef.current`로 다시 본다.
+> - **시험:** `frontend/tests/wardHome.test.js`(새 시험 3). 화면 시험 303 중 302 통과. 실패 1개(`wardDecision` 고정 사례의 `commands.json` 지문)는 이 PC의 git 설정 `core.autocrlf=true`로 작업 폴더 `commands.json`이 CRLF라서 나는 것이고 이번 수정과 상관없다(LF로 세면 지문이 맞다).
+> - **받아 쓰는 화면:** 화면 코드를 커밋(`bdf4f96`)한 뒤 `build_prebuilt.py`로 `deploy/prebuilt`를 다시 만들어 커밋했다(`source_dirty: false`). 마지막 `upstream_tree.json` 단계는 이 PC(설치로 받은 폴더)의 작은 `.git`에 파일 목록이 없어 실패하며, 그 파일은 바뀌지 않는다. 이 PC는 git 설정 `core.autocrlf=true`로 `frontend/index.html`이 CRLF라 빌드한 `index.html` 두 개를 전처럼 LF로 맞추고 manifest 지문을 고쳤다. 배포 시험 100 통과.
+> - **브라우저 확인(연습 모드, 1366×900):** 버튼이 보이고, 보내기 전 확인 중에는 막히고 까닭이 title로 나오고, 보낸 뒤 풀리고, 누르면 첫 화면으로 간다. 간호사 화면에는 없다.
+> - **확인하지 못한 것:** 실제 웹캠 녹화 중, 실제 긴급 카드가 있을 때(자동 시험만), 실제 스위치·키보드로 누르는 것.
+
+> **2026-12-03 실행 파일이 첫 화면을 연다. 화면 코드·`backend/`·`server/`·기준값·`commands.json`은 그대로다.**
+> - **문제:** 첫 화면(`HomePage.jsx`, 해시 없음)이 있었지만 실행 파일은 모두 `#ward`·`#nurse`(또는 `#record`)를 열었고, 환자·간호사 화면에는 '처음 화면' 버튼이 없어(일부러 뺌) 주소를 직접 치지 않으면 첫 화면에 갈 수 없었다.
+> - **고친 것:** `시연_실행*.bat`(`deploy/launch.py` `open_windows`)·`병실도우미_실행.bat`·`Silent_Talk_실행.bat`이 첫 화면 `http://localhost:5173/`(`bc.HOME_URL`) 창 하나만 연다. 환자·간호사 화면은 첫 화면 카드로 같은 브라우저의 새 탭에 연다(같은 주소라 BroadcastChannel로 통한다). 프로젝터는 간호사 화면 탭을 끌어 새 창으로 만든 뒤 옮긴다. 환자 화면의 '처음 화면' 버튼은 바로 위 기록에서 넣었다(간호사 화면에는 없다).
+> - `시연_*.bat` 4개는 2번째 줄 주석만 바뀌었고 `deploy/templates`와 같다(CRLF 그대로). 안내는 README와 [설치 안내](docs/시연노트북_설치안내_2026-11-10.md) 5절·10절을 고쳤다.
+> - **검증:** 배포 시험 100(새 시험 1). `launch.py --background --no-browser`로 켜서 첫 화면 주소 안내와 화면 서버의 첫 화면("인식 서버 켜짐")·간호사 화면 열림을 확인하고 `--stop`으로 껐다.
+> - **확인하지 못한 것:** 실제 Chrome이 첫 화면 창을 여는 것(시험은 가짜 브라우저로 인자만 확인), `.bat`을 직접 실행하는 것, 첫 화면 카드가 실제 Chrome에서 새 탭으로 열리는 것(내장 브라우저 창은 같은 탭으로 열었다). `deploy/prebuilt`는 화면을 고치지 않아 다시 만들지 않았다.
+
 > **2026-12-03 키오스크 응용 시연 화면(`#kiosk`)을 넣었다. 병실 화면·`backend/`·`server/`·기준값·`commands.json`은 그대로다.**
 > - **넣은 것:** 첫 화면에 "다른 곳에 응용해 보기 → 키오스크 주문" 카드. 카페 메뉴 8개와 주문 끝내기·빼기 문장을 소리 없이 말하면 메뉴 그림이 나오고 주문 내역에 담긴다. 메뉴를 눌러도 담긴다.
 > - **인식 경로:** 병실 "내 목록"을 그대로 쓴다. 화면이 `frontend/src/kiosk/menu.json`의 10문장을 내 목록 `kiosk-demo`로 서버에 만들어 두고(없으면 만들고 다르면 고침) `command_list=kiosk-demo`로 녹화를 보낸다. 판정은 `classifyWardResults` → `decideWard`를 그대로 쓴다. 등록은 쓰지 않는다.
