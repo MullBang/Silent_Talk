@@ -17,6 +17,6 @@
     "freeze_path": "docs/병실명령_동결_2026-11-10.json",
     "freeze_sha256": "d7f50d1e8179916531613538541fda9a6c408432725d8d64696472c74bea1a44",
     "freeze_commit": "ea6aa4c6ef13b5352626e3667e589313a400c89a",
-    "bundle_commit": "61200205df21c803a88f1b182a52ec320a4faf8a"
+    "bundle_commit": "bdf4f96a139d372e9c3ae0ed71ec0ab9b42e65f8"
   }
 }

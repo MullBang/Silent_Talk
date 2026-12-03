@@ -1,25 +1,25 @@
 {
   "schema": "silenttalk-prebuilt-v1",
-  "built_at": "2026-12-03 08:15:58",
-  "source_commit": "61200205df21c803a88f1b182a52ec320a4faf8a",
+  "built_at": "2026-12-03 12:50:11",
+  "source_commit": "bdf4f96a139d372e9c3ae0ed71ec0ab9b42e65f8",
   "source_dirty": false,
-  "source_sha256": "4c50b451350880670bdc62da0db25802c749c6f48809bb96c403df5569ed116a",
+  "source_sha256": "bc2218f1ca57b25a2e197e3ab0ee89e7ba79fe2bf34a24be88ec41687d2a0fb6",
   "builds": {
     "screen": {
       "files": {
-        "assets/index-BrnTZykB.js": "ad7a9f6cc9f616dda8758966a172ca8db3c4dd153118c47861204ed9c6dadc2c",
         "assets/index-CcB-fxES.css": "594eb76c79d94d1996066d77ed298086b5683cd245abdb82ad9ab87933bbee35",
-        "index.html": "74ee18a182ded73c253dcb4b325edc68f4f5198348cb28aab09b27a2bca47a96"
+        "assets/index-DwAu_QOs.js": "5829d2199e1ce99a6b2f4f8140c8b90f749b4d9995e417084b97f53b70eeae9e",
+        "index.html": "27c360f205d490d061b1cc892b14407598f1fcc69716329b12607e9ffd8cb8df"
       },
-      "bytes": 756641
+      "bytes": 757631
     },
     "screen-relay": {
       "files": {
         "assets/index-CcB-fxES.css": "594eb76c79d94d1996066d77ed298086b5683cd245abdb82ad9ab87933bbee35",
-        "assets/index-CGPue_Xv.js": "ce972724855af76a8a619ef441d49da12b6766ed3d9989aad06983fe10cf009b",
-        "index.html": "e17108970b39590bb413786ef335d64d7377c48542c0797d39ea403bd2f2bd5b"
+        "assets/index-DZM9QGwp.js": "c46f4de439108387754b03ac7788a6cee10830f92eed3428fa9fa9fc4dce8318",
+        "index.html": "4d3d60be16c5e7bd1cca5f73868da98b40548271057a64a26940f5f09a71ca89"
       },
-      "bytes": 756575
+      "bytes": 757565
     }
   },
   "wasm": {
