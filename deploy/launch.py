@@ -7,8 +7,9 @@
      (deploy/runtime/launch.lock).
   3. 서버 창("Silent Talk 서버")과 화면 창("Silent Talk 화면")을 새 콘솔로 켠다(--background면 창 없이).
   4. /health에서 두 워커(입술 추출·인식)가 실제로 준비될 때까지 기다린다.
-  5. Chrome(없으면 Edge)으로 환자 창 http://localhost:5173/#ward 와 간호사 창 http://localhost:5173/#nurse 를
-     따로 연다. 두 창은 같은 주소·같은 브라우저 프로필이어야 BroadcastChannel로 통한다.
+  5. Chrome(없으면 Edge)으로 첫 화면 http://localhost:5173/ 을 연다. 환자 화면(#ward)·간호사 화면(#nurse)은
+     첫 화면의 카드로 같은 브라우저의 새 탭에 연다. 두 화면은 같은 주소·같은 브라우저 프로필이어야
+     BroadcastChannel로 통한다.
 중지(--stop): 이 묶음이 켠 서버·화면 프로세스만 끈다(다른 프로그램은 건드리지 않는다).
 
 서버 방식(--mode):
@@ -135,21 +136,19 @@ def find_browser(prefer: str = "auto") -> tuple[str, str] | None:
 
 
 def open_windows(prefer: str) -> bool:
-    """환자 창과 간호사 창을 같은 브라우저(같은 프로필)의 새 창 두 개로 연다."""
+    """첫 화면을 브라우저 새 창 하나로 연다. 환자·간호사 화면은 첫 화면에서 같은 브라우저의 새 탭으로 연다."""
     found = find_browser(prefer)
     if not found:
-        print("  [주의] Chrome·Edge를 찾지 못했습니다. 브라우저에서 아래 두 주소를 직접 여세요.")
+        print("  [주의] Chrome·Edge를 찾지 못했습니다. 브라우저에서 아래 첫 화면 주소를 직접 여세요.")
         return False
     label, path = found
     with_particle, object_particle = BROWSER_PARTICLES.get(label, (label + "(으)로", label + "을(를)"))
     try:
-        subprocess.Popen([path, "--new-window", bc.WARD_URL])
-        time.sleep(3.0)  # 첫 창이 브라우저를 다 띄운 뒤 두 번째 창을 연다(같은 프로필이어야 두 창이 통한다)
-        subprocess.Popen([path, "--new-window", bc.NURSE_URL])
+        subprocess.Popen([path, "--new-window", bc.HOME_URL])
     except OSError as exc:
-        print(f"  [주의] {object_particle} 열지 못했습니다({exc}). 아래 두 주소를 직접 여세요.")
+        print(f"  [주의] {object_particle} 열지 못했습니다({exc}). 아래 첫 화면 주소를 직접 여세요.")
         return False
-    print(f"  [통과] {with_particle} 환자 창과 간호사 창을 열었습니다.")
+    print(f"  [통과] {with_particle} 첫 화면을 열었습니다. 환자 화면·간호사 화면은 첫 화면에서 엽니다.")
     return True
 
 
@@ -430,10 +429,13 @@ def _start_locked(args: argparse.Namespace, device: str | None, env: dict[str, s
 
     if not args.no_browser:
         open_windows(args.browser)
-    print(f"\n  환자 화면:   {bc.WARD_URL}")
+    print(f"\n  첫 화면:     {bc.HOME_URL}")
+    print(f"  환자 화면:   {bc.WARD_URL}")
     print(f"  간호사 화면: {bc.NURSE_URL}")
+    print("   - 첫 화면의 [환자 화면]·[간호사 화면]을 누르면 같은 브라우저의 새 탭으로 열립니다.")
     print("   - 간호사 화면에서 [소리 켜기]를 한 번 눌러 주세요.")
-    print("   - 두 화면 배치면 Windows 키 + P → '확장'을 고르고 간호사 창을 프로젝터 쪽으로 옮기세요.")
+    print("   - 두 화면 배치면 Windows 키 + P → '확장'을 고르고, 간호사 화면 탭을 창 밖으로 끌어 새 창으로 만든 뒤 "
+          "프로젝터 쪽으로 옮기세요.")
     print("   - 프로젝터(HDMI)를 연결했으면 작업 표시줄 스피커 아이콘에서 소리 출력 장치가 노트북 스피커인지 확인하세요.")
     print(f"   - 카메라 없이 연습: {bc.WARD_URL}?practice=1")
     print("   - 처리 시간 확인: 시연_점검.bat")

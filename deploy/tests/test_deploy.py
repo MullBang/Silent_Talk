@@ -519,6 +519,25 @@ def test_browser_particles() -> None:
     assert launch.BROWSER_PARTICLES["Edge"] == ("Edge로", "Edge를")
 
 
+def test_open_windows_opens_home_screen(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    assert bc.HOME_URL == f"{bc.APP_ORIGIN}/", "첫 화면은 해시 없는 주소다(환자·간호사 화면과 같은 주소)"
+    opened: list[list[str]] = []
+    monkeypatch.setattr(launch, "find_browser", lambda prefer: ("Chrome", "C:/chrome.exe"))
+    monkeypatch.setattr(launch.subprocess, "Popen", lambda args, **kwargs: opened.append(list(args)))
+    assert launch.open_windows("auto")
+    assert opened == [["C:/chrome.exe", "--new-window", bc.HOME_URL]], "첫 화면 창 하나만 연다"
+    assert "첫 화면을 열었습니다" in capsys.readouterr().out
+
+    def refuse(args: list[str], **kwargs: object) -> None:
+        raise OSError("막힘")
+
+    monkeypatch.setattr(launch.subprocess, "Popen", refuse)
+    assert not launch.open_windows("auto")
+    assert "첫 화면 주소를 직접 여세요" in capsys.readouterr().out
+    monkeypatch.setattr(launch, "find_browser", lambda prefer: None)
+    assert not launch.open_windows("auto")
+
+
 def test_is_ours_matches_only_this_bundle() -> None:
     ours = f'cmd.exe /s /k "title X && "C:\\py.exe" "{bc.DEPLOY / "run_server.py"}""'
     assert launch._is_ours(ours)

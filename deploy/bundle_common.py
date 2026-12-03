@@ -60,6 +60,8 @@ API_URL: str = f"http://127.0.0.1:{BACKEND_PORT}/api"
 FRONT_URL: str = f"http://127.0.0.1:{FRONTEND_PORT}/"
 APP_ORIGIN: str = f"http://localhost:{FRONTEND_PORT}"
 """두 창은 반드시 이 주소로 연다. BroadcastChannel은 주소(scheme·host·port)가 같은 창끼리만 통한다."""
+HOME_URL: str = f"{APP_ORIGIN}/"
+"""첫 화면(해시 없음). 시연_실행.bat이 여는 주소. 환자·간호사 화면은 여기서 같은 주소의 새 탭으로 연다."""
 WARD_URL: str = f"{APP_ORIGIN}/#ward"
 NURSE_URL: str = f"{APP_ORIGIN}/#nurse"
 

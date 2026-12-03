@@ -1,5 +1,5 @@
 @echo off
-rem Silent Talk demo start: server window + screen window, then patient (#ward) and nurse (#nurse) browser windows.
+rem Silent Talk demo start: server window + screen window, then the home screen in the browser (patient #ward and nurse #nurse open from there).
 rem This one starts the filter server + tunnel: nurse screen on a phone in another network.
 rem Does not start a second copy if already running. Options go to deploy\launch.py (e.g. --device cpu).
 chcp 65001 >nul

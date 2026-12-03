@@ -1,5 +1,5 @@
 @echo off
-rem Silent Talk 실행: 서버(모델)와 화면을 각각 새 창으로 켜고, 준비되면 브라우저로 녹화 화면을 연다.
+rem Silent Talk 실행: 서버(모델)와 화면을 각각 새 창으로 켜고, 준비되면 브라우저로 첫 화면을 연다.
 rem 끄기: "Silent Talk 서버"와 "Silent Talk 화면" 창을 닫는다.
 chcp 65001 >nul
 title Silent Talk 실행
@@ -7,7 +7,7 @@ cd /d "%~dp0"
 
 set "HEALTH=http://127.0.0.1:8000/health"
 set "FRONT=http://127.0.0.1:5173/"
-set "APP=http://localhost:5173/#record"
+set "APP=http://localhost:5173/"
 set "APPPATHS=SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe"
 
 curl -s --max-time 2 -o nul "%HEALTH%"
@@ -42,7 +42,7 @@ ping -n 3 127.0.0.1 >nul
 goto wait
 
 :ready
-echo 준비됐습니다. 녹화 화면을 엽니다.
+echo 준비됐습니다. 첫 화면을 엽니다.
 reg query "HKLM\%APPPATHS%" >nul 2>&1 && goto chrome
 reg query "HKCU\%APPPATHS%" >nul 2>&1 && goto chrome
 start "" msedge "%APP%"
